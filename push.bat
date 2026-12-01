@@ -9,7 +9,7 @@ if %errorlevel% neq 0 (
     exit /b %errorlevel%
 )
 git add .
-git commit -m "feat: doi tieu de de kiem tra khi in thanh DE KIEM TRA CUOI KY 1 - NAM HOC 2026 - 2027"
+git commit -m "feat: bo chu de kiem tra cuoi ky 1 va bo sung nut xuat file Word (.doc) chuan Times New Roman"
 git push origin main
 echo.
 echo ========================================================

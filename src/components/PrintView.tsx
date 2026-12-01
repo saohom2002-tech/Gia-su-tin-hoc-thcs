@@ -1,10 +1,17 @@
 import React, { useState, useEffect } from 'react';
 import { QuizSession, StudentProfile, Question } from '../types/quiz';
-import { Printer, ArrowLeft, CheckSquare, Eye, EyeOff } from 'lucide-react';
-import { DifficultyBadge } from './DifficultyBadge';
+import { Printer, ArrowLeft, FileText } from 'lucide-react';
 import schoolLogo from '../assets/logo-thcs-tan-binh.jpg';
 
-const DEFAULT_EXAM_HEADER_TITLE = 'ĐỀ KIỂM TRA CUỐI KỲ 1 - NĂM HỌC 2026 - 2027';
+const DEFAULT_SCHOOL_YEAR_TITLE = 'NĂM HỌC 2026 - 2027';
+
+const escapeHtml = (str: string): string =>
+  String(str || '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
 
 interface PrintViewProps {
   session: QuizSession;
@@ -16,20 +23,37 @@ export const PrintView: React.FC<PrintViewProps> = ({ session, onBack, studentPr
   const [includeAnswers, setIncludeAnswers] = useState<boolean>(true);
   const [includeExplanations, setIncludeExplanations] = useState<boolean>(false);
   const [useStudentInfo, setUseStudentInfo] = useState<boolean>(true);
-  const [examHeaderTitle, setExamHeaderTitle] = useState<string>(DEFAULT_EXAM_HEADER_TITLE);
+  const [schoolYearTitle, setSchoolYearTitle] = useState<string>(DEFAULT_SCHOOL_YEAR_TITLE);
 
-  // Tự động cập nhật tiêu đề trang in (document.title) để bỏ dòng "GIA SƯ TIN HỌC THCS - GV: Ms. Trúc Tin Học.AI"
+  const resolvedSchoolName = (() => {
+    const rawSchool = (studentProfile?.schoolName || '').trim();
+    if (!rawSchool || /^trường\s*thcs$/i.test(rawSchool)) {
+      return 'TRƯỜNG THCS TÂN BÌNH';
+    }
+    return /^trường/i.test(rawSchool) ? rawSchool.toUpperCase() : `TRƯỜNG THCS ${rawSchool.toUpperCase()}`;
+  })();
+
+  const resolvedSubjectGrade = `Tin học ${session.grade || (studentProfile?.grade ? studentProfile.grade : 'THCS')}`;
+  const resolvedDurationMinutes = Math.round(session.totalQuestions * 1.5);
+
+  const printDocTitle = (() => {
+    const base = (session.lessonTitle || 'ĐỀ KIỂM TRA TIN HỌC').trim();
+    const yr = schoolYearTitle.trim();
+    return yr ? `${base} - ${yr}` : base;
+  })();
+
+  // Tự động cập nhật tiêu đề trang in (document.title) theo tên bài kiểm tra
   useEffect(() => {
     const previousTitle = document.title;
-    document.title = examHeaderTitle.trim() || DEFAULT_EXAM_HEADER_TITLE;
+    document.title = printDocTitle;
     return () => {
       document.title = previousTitle;
     };
-  }, [examHeaderTitle]);
+  }, [printDocTitle]);
 
   const handlePrint = () => {
     document.body.classList.remove('printing-certificates');
-    document.title = examHeaderTitle.trim() || DEFAULT_EXAM_HEADER_TITLE;
+    document.title = printDocTitle;
     window.print();
   };
 
@@ -85,6 +109,266 @@ export const PrintView: React.FC<PrintViewProps> = ({ session, onBack, studentPr
       return 'Thứ tự';
     }
     return optionLetters[q.correctAnswer ?? 0] || 'A';
+  };
+
+  // Xuất file Word (.doc) chuẩn Times New Roman, khổ A4 để giáo viên chỉnh sửa dễ dàng
+  const handleExportWord = () => {
+    const studentNameHtml =
+      useStudentInfo && studentProfile?.fullName
+        ? `<b><u>${escapeHtml(studentProfile.fullName)}</u></b>`
+        : '...........................................';
+    const studentClassHtml =
+      useStudentInfo && studentProfile?.className
+        ? `<b>${escapeHtml(studentProfile.className)}</b>`
+        : `${escapeHtml(String(session.gradeNumber || ''))}........`;
+
+    const questionsHtml = session.questions
+      .map((q, idx) => {
+        const qType = q.type || 'multiple_choice';
+        const qTextHtml = escapeHtml(q.question).replace(/\n/g, '<br/>');
+        let bodyHtml = '';
+
+        if (qType === 'true_false' && Array.isArray(q.trueFalseAnswers) && q.trueFalseAnswers.length > 0) {
+          const rows = q.options
+            .map((stmt, sIdx) => {
+              const cleanStmt = escapeHtml(String(stmt || '').replace(/^[a-dA-D][.)]\s*/, ''));
+              return `
+                <tr>
+                  <td style="padding:3pt 6pt 3pt 14pt; vertical-align:top; border:none;">
+                    <b>${String.fromCharCode(97 + sIdx)})</b> ${cleanStmt}
+                  </td>
+                  <td style="padding:3pt 0; width:130pt; text-align:right; vertical-align:top; white-space:nowrap; border:none;">
+                    [ &nbsp; ] Đúng &nbsp;&nbsp; [ &nbsp; ] Sai
+                  </td>
+                </tr>`;
+            })
+            .join('');
+          bodyHtml = `<table style="width:100%; border-collapse:collapse; margin-top:3pt;">${rows}</table>`;
+
+          if (includeExplanations) {
+            const tfSummary = q.trueFalseAnswers
+              .map((v, i) => `${String.fromCharCode(97 + i)}) ${v ? 'Đúng' : 'Sai'}`)
+              .join(' ; ');
+            bodyHtml += `<p style="margin:4pt 0 0 14pt; font-size:11.5pt; font-style:italic; color:#334155;"><b>Đáp án: ${escapeHtml(tfSummary)}</b>${q.explanation ? ' - ' + escapeHtml(q.explanation) : ''}</p>`;
+          }
+        } else if (qType === 'fill_blank') {
+          bodyHtml = `<p style="margin:3pt 0 0 14pt; font-size:12pt;"><b>Từ / cụm từ gợi ý:</b> ${escapeHtml(q.wordBank?.join('  |  ') || '')}</p>`;
+          if (includeExplanations) {
+            const blanks = q.blankAnswers?.map((w, i) => `[${i + 1}] ${w}`).join('; ') || '';
+            bodyHtml += `<p style="margin:4pt 0 0 14pt; font-size:11.5pt; font-style:italic; color:#334155;"><b>Đáp án điền:</b> ${escapeHtml(blanks)}${q.explanation ? ' - ' + escapeHtml(q.explanation) : ''}</p>`;
+          }
+        } else if (qType === 'matching') {
+          const leftHtml = (q.matchingLeft || [])
+            .map((l) => `<div style="margin:2pt 0;">• ${escapeHtml(l.text)}</div>`)
+            .join('');
+          const rightHtml = (q.matchingRight || [])
+            .map((r) => `<div style="margin:2pt 0;">• [${escapeHtml(r.id.toUpperCase())}] ${escapeHtml(r.text)}</div>`)
+            .join('');
+          bodyHtml = `
+            <table style="width:96%; margin:4pt 0 0 14pt; border-collapse:collapse; font-size:12pt;">
+              <tr>
+                <td style="width:50%; border:1px solid #64748b; padding:5pt; font-weight:bold; background:#f8fafc;">Cột A</td>
+                <td style="width:50%; border:1px solid #64748b; padding:5pt; font-weight:bold; background:#f8fafc;">Cột B</td>
+              </tr>
+              <tr>
+                <td style="width:50%; border:1px solid #64748b; padding:5pt; vertical-align:top;">${leftHtml}</td>
+                <td style="width:50%; border:1px solid #64748b; padding:5pt; vertical-align:top;">${rightHtml}</td>
+              </tr>
+            </table>`;
+          if (includeExplanations) {
+            const matches = Object.entries(q.correctMatches || {})
+              .map(([l, r]) => `${l}-${r}`)
+              .join('; ');
+            bodyHtml += `<p style="margin:4pt 0 0 14pt; font-size:11.5pt; font-style:italic; color:#334155;"><b>Đáp án ghép:</b> ${escapeHtml(matches)}${q.explanation ? ' - ' + escapeHtml(q.explanation) : ''}</p>`;
+          }
+        } else if (qType === 'drag_drop_order') {
+          const itemsHtml = (q.orderItems || [])
+            .map((it) => `<div style="margin:2pt 0 2pt 14pt;">[ &nbsp; ] ${escapeHtml(it.text)}</div>`)
+            .join('');
+          bodyHtml = `<div style="margin-top:3pt;">${itemsHtml}</div>`;
+          if (includeExplanations) {
+            const orderText = (q.correctOrder || [])
+              .map((id, i) => {
+                const it = q.orderItems?.find((x) => x.id === id);
+                return `(${i + 1}) ${it?.text || ''}`;
+              })
+              .join(' → ');
+            bodyHtml += `<p style="margin:4pt 0 0 14pt; font-size:11.5pt; font-style:italic; color:#334155;"><b>Thứ tự chuẩn:</b> ${escapeHtml(orderText)}${q.explanation ? ' - ' + escapeHtml(q.explanation) : ''}</p>`;
+          }
+        } else {
+          // Trắc nghiệm (nhiều lựa chọn)
+          const opts = (q.options || []).map((opt, optIdx) => ({
+            letter: optionLetters[optIdx] || String.fromCharCode(65 + optIdx),
+            text: escapeHtml(String(opt || '').replace(/^[A-Fa-f][.)]\s*/, '')),
+          }));
+          const isLongOption = opts.some((o) => o.text.length > 52);
+
+          if (isLongOption) {
+            bodyHtml = opts
+              .map(
+                (o) =>
+                  `<p style="margin:2pt 0 2pt 16pt; font-size:12.5pt;"><b>${o.letter}.</b> ${o.text}</p>`
+              )
+              .join('');
+          } else {
+            let rowsHtml = '';
+            for (let i = 0; i < opts.length; i += 2) {
+              const left = opts[i];
+              const right = opts[i + 1];
+              rowsHtml += `
+                <tr>
+                  <td style="width:50%; padding:2pt 8pt 2pt 16pt; vertical-align:top; border:none;">
+                    <b>${left.letter}.</b> ${left.text}
+                  </td>
+                  <td style="width:50%; padding:2pt 0 2pt 8pt; vertical-align:top; border:none;">
+                    ${right ? `<b>${right.letter}.</b> ${right.text}` : ''}
+                  </td>
+                </tr>`;
+            }
+            bodyHtml = `<table style="width:100%; border-collapse:collapse; margin-top:2pt;">${rowsHtml}</table>`;
+          }
+
+          if (includeExplanations) {
+            bodyHtml += `<p style="margin:4pt 0 0 16pt; font-size:11.5pt; font-style:italic; color:#334155;"><b>Đáp án: ${escapeHtml(getQuestionAnswerSummary(q))}</b>${q.explanation ? ' - ' + escapeHtml(q.explanation) : ''}</p>`;
+          }
+        }
+
+        return `
+          <div style="margin-bottom:10pt; page-break-inside:avoid;">
+            <p style="margin:0 0 3pt 0; font-size:13pt; line-height:1.35;">
+              <b>Câu ${idx + 1}:</b> ${qTextHtml}
+            </p>
+            ${bodyHtml}
+          </div>`;
+      })
+      .join('');
+
+    // Bảng đáp án ở cuối (chia mỗi bảng tối đa 10 cột để không tràn trang Word)
+    let answerTableHtml = '';
+    if (includeAnswers && session.questions.length > 0) {
+      const chunks: { q: Question; idx: number }[][] = [];
+      for (let i = 0; i < session.questions.length; i += 10) {
+        chunks.push(
+          session.questions.slice(i, i + 10).map((q, offset) => ({ q, idx: i + offset }))
+        );
+      }
+
+      const tablesHtml = chunks
+        .map((chunk) => {
+          const headerCells = chunk
+            .map(
+              ({ idx }) =>
+                `<th style="border:1px solid #475569; padding:4pt 2pt; background:#f1f5f9; font-size:11pt; text-align:center;">C${idx + 1}</th>`
+            )
+            .join('');
+          const valueCells = chunk
+            .map(
+              ({ q }) =>
+                `<td style="border:1px solid #475569; padding:5pt 2pt; font-size:11.5pt; font-weight:bold; color:#1d4ed8; text-align:center;">${escapeHtml(getQuestionAnswerSummary(q))}</td>`
+            )
+            .join('');
+          return `
+            <table style="width:100%; border-collapse:collapse; margin-bottom:8pt; table-layout:fixed;">
+              <tr>${headerCells}</tr>
+              <tr>${valueCells}</tr>
+            </table>`;
+        })
+        .join('');
+
+      answerTableHtml = `
+        <div style="margin-top:16pt; padding-top:10pt; border-top:1.5pt dashed #94a3b8; page-break-inside:avoid;">
+          <p style="text-align:center; font-weight:bold; font-size:13pt; margin:0 0 8pt 0;">
+            BẢNG ĐÁP ÁN THAM KHẢO
+          </p>
+          ${tablesHtml}
+        </div>`;
+    }
+
+    const schoolYearRowHtml = schoolYearTitle.trim()
+      ? `<div style="font-weight:bold; text-transform:uppercase; color:#1e3a8a; margin-bottom:2pt;">${escapeHtml(schoolYearTitle.trim())}</div>`
+      : '';
+
+    const wordDocHtml = `<!DOCTYPE html>
+<html xmlns:o="urn:schemas-microsoft-com:office:office"
+      xmlns:w="urn:schemas-microsoft-com:office:word"
+      xmlns="http://www.w3.org/TR/REC-html40">
+<head>
+  <meta charset="utf-8" />
+  <title>${escapeHtml(printDocTitle)}</title>
+  <!--[if gte mso 9]>
+  <xml>
+    <w:WordDocument>
+      <w:View>Print</w:View>
+      <w:Zoom>100</w:Zoom>
+      <w:DoNotOptimizeForBrowser/>
+    </w:WordDocument>
+  </xml>
+  <![endif]-->
+  <style>
+    @page Section1 {
+      size: 21cm 29.7cm;
+      margin: 1.5cm 1.5cm 1.5cm 2cm;
+      mso-header-margin: 1cm;
+      mso-footer-margin: 1cm;
+    }
+    div.Section1 { page: Section1; }
+    body {
+      font-family: "Times New Roman", Times, serif;
+      font-size: 13pt;
+      line-height: 1.3;
+      color: #0f172a;
+    }
+    p { margin: 0 0 4pt 0; }
+    table { font-family: "Times New Roman", Times, serif; font-size: 12.5pt; }
+  </style>
+</head>
+<body>
+  <div class="Section1">
+    <table style="width:100%; border-collapse:collapse; border-bottom:1.5pt solid #1e293b; margin-bottom:10pt;">
+      <tr>
+        <td style="width:55%; vertical-align:top; padding-bottom:8pt; font-size:12pt; line-height:1.4; border:none;">
+          <div style="font-weight:bold; text-transform:uppercase;">${escapeHtml(resolvedSchoolName)}</div>
+          <div>Họ và tên học sinh: ${studentNameHtml}</div>
+          <div>Lớp: ${studentClassHtml} &nbsp;&nbsp; Số báo danh: ..................</div>
+        </td>
+        <td style="width:45%; vertical-align:top; text-align:right; padding-bottom:8pt; font-size:12pt; line-height:1.4; border:none;">
+          ${schoolYearRowHtml}
+          <div>Môn: <b>${escapeHtml(resolvedSubjectGrade)}</b></div>
+          <div>Thời gian làm bài: <b>${resolvedDurationMinutes} phút</b></div>
+        </td>
+      </tr>
+    </table>
+
+    <div style="text-align:center; margin-bottom:14pt;">
+      <p style="font-size:15pt; font-weight:bold; text-transform:uppercase; margin:0 0 3pt 0;">
+        ${escapeHtml(session.lessonTitle)}
+      </p>
+      <p style="font-size:11.5pt; font-style:italic; color:#475569; margin:0;">
+        (Đề gồm ${session.totalQuestions} câu hỏi trắc nghiệm khách quan • Biên soạn: GV: Ms. Trúc Tin Học)
+      </p>
+    </div>
+
+    ${questionsHtml}
+    ${answerTableHtml}
+  </div>
+</body>
+</html>`;
+
+    const blob = new Blob(['\ufeff', wordDocHtml], {
+      type: 'application/msword;charset=utf-8',
+    });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    const safeFileName = (session.lessonTitle || 'De_kiem_tra_Tin_hoc')
+      .replace(/[\\/:*?"<>|]+/g, '')
+      .replace(/\s+/g, '_')
+      .slice(0, 80);
+    link.href = url;
+    link.download = `${safeFileName}.doc`;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
   };
 
   return (
@@ -158,27 +442,39 @@ export const PrintView: React.FC<PrintViewProps> = ({ session, onBack, studentPr
           )}
 
           <button
+            type="button"
+            onClick={handleExportWord}
+            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold transition-all shadow-md shadow-emerald-600/20 cursor-pointer"
+            title="Tải về file Word (.doc) phông Times New Roman để chỉnh sửa trực tiếp"
+          >
+            <FileText className="w-4 h-4" />
+            <span>Xuất file Word (.doc)</span>
+          </button>
+
+          <button
+            type="button"
             onClick={handlePrint}
-            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-bold transition-all shadow-md shadow-indigo-600/20"
+            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-bold transition-all shadow-md shadow-indigo-600/20 cursor-pointer"
           >
             <Printer className="w-4 h-4" />
             <span>In đề thi / Lưu PDF</span>
           </button>
         </div>
 
-        {/* Ô tùy chỉnh nhanh tiêu đề kỳ kiểm tra trên bản in */}
+        {/* Ô tùy chỉnh nhanh năm học trên bản in và file Word */}
         <div className="w-full pt-2 border-t border-slate-100 flex flex-wrap items-center gap-2 text-xs">
           <label htmlFor="print-exam-header-input" className="font-bold text-slate-700 shrink-0">
-            Tiêu đề kỳ kiểm tra:
+            Năm học (góc phải):
           </label>
           <input
             id="print-exam-header-input"
             type="text"
-            value={examHeaderTitle}
-            onChange={(e) => setExamHeaderTitle(e.target.value)}
-            placeholder={DEFAULT_EXAM_HEADER_TITLE}
-            className="flex-1 min-w-[240px] px-3 py-1.5 rounded-xl border border-slate-200 bg-slate-50 focus:bg-white focus:outline-hidden focus:ring-2 focus:ring-indigo-500 text-slate-800 font-semibold"
+            value={schoolYearTitle}
+            onChange={(e) => setSchoolYearTitle(e.target.value)}
+            placeholder={DEFAULT_SCHOOL_YEAR_TITLE}
+            className="flex-1 min-w-[220px] px-3 py-1.5 rounded-xl border border-slate-200 bg-slate-50 focus:bg-white focus:outline-hidden focus:ring-2 focus:ring-indigo-500 text-slate-800 font-semibold"
           />
+          <span className="text-[11px] text-slate-500">(Có thể sửa hoặc xóa trống nếu không muốn hiện)</span>
         </div>
       </div>
 
@@ -195,13 +491,7 @@ export const PrintView: React.FC<PrintViewProps> = ({ session, onBack, studentPr
               />
               <div>
                 <p className="font-bold uppercase tracking-wider">
-                  {(() => {
-                    const rawSchool = (studentProfile?.schoolName || '').trim();
-                    if (!rawSchool || /^trường\s*thcs$/i.test(rawSchool)) {
-                      return 'TRƯỜNG THCS TÂN BÌNH';
-                    }
-                    return /^trường/i.test(rawSchool) ? rawSchool : `TRƯỜNG THCS ${rawSchool}`;
-                  })()}
+                  {resolvedSchoolName}
                 </p>
                 <p>
                   Họ và tên học sinh:{' '}
@@ -223,11 +513,13 @@ export const PrintView: React.FC<PrintViewProps> = ({ session, onBack, studentPr
               </div>
             </div>
             <div className="text-right">
-              <p className="font-bold uppercase tracking-wider text-indigo-900">
-                {examHeaderTitle.trim() || DEFAULT_EXAM_HEADER_TITLE}
-              </p>
-              <p>Môn: <strong>Tin học {session.grade || (studentProfile?.grade ? studentProfile.grade : 'THCS')}</strong></p>
-              <p>Thời gian làm bài: <strong>{Math.round(session.totalQuestions * 1.5)} phút</strong></p>
+              {schoolYearTitle.trim() && (
+                <p className="font-bold uppercase tracking-wider text-indigo-900">
+                  {schoolYearTitle.trim()}
+                </p>
+              )}
+              <p>Môn: <strong>{resolvedSubjectGrade}</strong></p>
+              <p>Thời gian làm bài: <strong>{resolvedDurationMinutes} phút</strong></p>
             </div>
           </div>
 
