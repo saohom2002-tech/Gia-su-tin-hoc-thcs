@@ -1,9 +1,15 @@
 @echo off
 echo ========================================================
-echo DANG DONG BO DU LIEU VA CAP NHAT HE THONG LEN VERCEL...
+echo DANG KIEM TRA VA DAY BAN CAP NHAT LEN VERCEL...
 echo ========================================================
+call npm run build
+if %errorlevel% neq 0 (
+    echo [LOI] Build that bai! Vui long kiem tra lai.
+    pause
+    exit /b %errorlevel%
+)
 git add .
-git commit -m "fix: dong bo de thi CHUYEN DE TIN HOC va tat ca de thi sang 16 game bank"
+git commit -m "fix: sua loi in de thi / luu PDF ra trang trang va chuan hoa kho giay A4 doc"
 git push origin main
 echo.
 echo ========================================================

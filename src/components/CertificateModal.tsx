@@ -364,8 +364,13 @@ export const CertificateModal: React.FC<CertificateModalProps> = ({
     }
   }, [filteredCertificates.length, currentIndex]);
 
-  // Listen to print lifecycle
+  // Listen to print lifecycle ONLY when CertificateModal is actually open
   useEffect(() => {
+    if (!isOpen || certificates.length === 0) {
+      document.body.classList.remove('printing-certificates');
+      return;
+    }
+
     const handleBeforePrint = () => {
       document.body.classList.add('printing-certificates');
     };
@@ -380,7 +385,7 @@ export const CertificateModal: React.FC<CertificateModalProps> = ({
       window.removeEventListener('afterprint', handleAfterPrint);
       document.body.classList.remove('printing-certificates');
     };
-  }, []);
+  }, [isOpen, certificates.length]);
 
   if (!isOpen || certificates.length === 0) return null;
 
@@ -744,6 +749,7 @@ export const CertificateModal: React.FC<CertificateModalProps> = ({
       </div>
 
       {/* Dedicated Print Portal (Rendered into document.body, visible ONLY when printing) */}
+      <style>{`@media print { @page { size: A4 landscape; margin: 6mm; } }`}</style>
       {createPortal(
         <div id="certificate-print-portal">
           {printMode === 'single' ? (

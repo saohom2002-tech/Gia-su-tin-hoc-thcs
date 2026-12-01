@@ -16,6 +16,7 @@ export const PrintView: React.FC<PrintViewProps> = ({ session, onBack, studentPr
   const [useStudentInfo, setUseStudentInfo] = useState<boolean>(true);
 
   const handlePrint = () => {
+    document.body.classList.remove('printing-certificates');
     window.print();
   };
 
@@ -74,7 +75,7 @@ export const PrintView: React.FC<PrintViewProps> = ({ session, onBack, studentPr
   };
 
   return (
-    <div className="max-w-4xl mx-auto space-y-6 pb-16">
+    <div className="max-w-4xl mx-auto space-y-6 pb-16 print:max-w-none print:pb-0 print:space-y-0">
       {/* Top Bar (Hidden during print) */}
       <div className="no-print bg-white p-4 sm:p-5 rounded-2xl border border-slate-200 shadow-xs flex flex-wrap items-center justify-between gap-3">
         <button
@@ -166,7 +167,13 @@ export const PrintView: React.FC<PrintViewProps> = ({ session, onBack, studentPr
               />
               <div>
                 <p className="font-bold uppercase tracking-wider">
-                  TRƯỜNG THCS: {studentProfile?.schoolName || 'TÂN BÌNH'}
+                  {(() => {
+                    const rawSchool = (studentProfile?.schoolName || '').trim();
+                    if (!rawSchool || /^trường\s*thcs$/i.test(rawSchool)) {
+                      return 'TRƯỜNG THCS TÂN BÌNH';
+                    }
+                    return /^trường/i.test(rawSchool) ? rawSchool : `TRƯỜNG THCS ${rawSchool}`;
+                  })()}
                 </p>
                 <p>
                   Họ và tên học sinh:{' '}
@@ -181,7 +188,7 @@ export const PrintView: React.FC<PrintViewProps> = ({ session, onBack, studentPr
                   {useStudentInfo && studentProfile?.className ? (
                     <strong className="font-bold">{studentProfile.className}</strong>
                   ) : (
-                    '8........'
+                    `${session.gradeNumber || ''}........`
                   )}{' '}
                   Số báo danh: ..................
                 </p>
@@ -220,16 +227,19 @@ export const PrintView: React.FC<PrintViewProps> = ({ session, onBack, studentPr
 
                 {qType === 'true_false' && Array.isArray(q.trueFalseAnswers) && q.trueFalseAnswers.length > 0 ? (
                   <div className="pl-4 text-xs sm:text-sm space-y-1.5">
-                    {q.options.map((stmt, sIdx) => (
-                      <div key={sIdx} className="flex items-start justify-between gap-4 py-0.5">
-                        <div>
-                          <span className="font-bold">{String.fromCharCode(97 + sIdx)})</span> {stmt}
+                    {q.options.map((stmt, sIdx) => {
+                      const cleanStmt = String(stmt || '').replace(/^[a-dA-D][.)]\s*/, '');
+                      return (
+                        <div key={sIdx} className="flex items-start justify-between gap-4 py-0.5">
+                          <div>
+                            <span className="font-bold">{String.fromCharCode(97 + sIdx)})</span> {cleanStmt}
+                          </div>
+                          <div className="shrink-0 font-semibold text-slate-600">
+                            [ &nbsp; ] Đúng &nbsp;&nbsp; [ &nbsp; ] Sai
+                          </div>
                         </div>
-                        <div className="shrink-0 font-semibold text-slate-600">
-                          [ &nbsp; ] Đúng &nbsp;&nbsp; [ &nbsp; ] Sai
-                        </div>
-                      </div>
-                    ))}
+                      );
+                    })}
                     {includeExplanations && (
                       <div className="mt-2 p-2 bg-slate-50 border border-slate-200 rounded-lg text-xs text-slate-700 italic">
                         <strong>
@@ -295,12 +305,15 @@ export const PrintView: React.FC<PrintViewProps> = ({ session, onBack, studentPr
                   /* Multiple choice */
                   <>
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-1.5 text-xs sm:text-sm pl-4">
-                      {q.options.map((opt, optIdx) => (
-                        <div key={optIdx} className="flex items-start gap-1.5">
-                          <span className="font-bold">{optionLetters[optIdx]}.</span>
-                          <span>{opt}</span>
-                        </div>
-                      ))}
+                      {q.options.map((opt, optIdx) => {
+                        const cleanOpt = String(opt || '').replace(/^[A-Fa-f][.)]\s*/, '');
+                        return (
+                          <div key={optIdx} className="flex items-start gap-1.5">
+                            <span className="font-bold">{optionLetters[optIdx]}.</span>
+                            <span>{cleanOpt}</span>
+                          </div>
+                        );
+                      })}
                     </div>
 
                     {includeExplanations && (

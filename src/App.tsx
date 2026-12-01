@@ -1515,7 +1515,7 @@ export default function App() {
   ]);
 
   return (
-    <div className="min-h-screen bg-[#FFF5CF] flex text-slate-800">
+    <div className="min-h-screen bg-[#FFF5CF] flex text-slate-800 print:block print:bg-white print:min-h-0">
       {/* Thanh Menu Chính Bên Trái (Desktop Pinned & Mobile Drawer) */}
       <SidebarMenu
         isOpenMobile={isSidebarMobileOpen}
@@ -1553,7 +1553,7 @@ export default function App() {
 
       {/* Vùng Nội Dung Chính: Tự động thụt lề theo Sidebar trên màn hình Desktop */}
       <div
-        className={`flex-1 flex flex-col min-w-0 transition-all duration-300 ease-in-out ${
+        className={`flex-1 flex flex-col min-w-0 transition-all duration-300 ease-in-out print:pl-0 print:block ${
           isSidebarCollapsed ? 'lg:pl-20' : 'lg:pl-64'
         }`}
       >
@@ -1588,7 +1588,7 @@ export default function App() {
         />
 
         {/* Main Container */}
-        <main className="flex-1 max-w-6xl w-full mx-auto px-4 sm:px-6 py-6 sm:py-8">
+        <main className="flex-1 max-w-6xl w-full mx-auto px-4 sm:px-6 py-6 sm:py-8 print:p-0 print:max-w-none print:m-0">
         {step === 'setup' && (
           <div className="space-y-8 animate-in fade-in-50">
             {/* Resume pending in-progress quiz banner */}
