@@ -24,6 +24,7 @@ export const PrintView: React.FC<PrintViewProps> = ({ session, onBack, studentPr
   const [includeExplanations, setIncludeExplanations] = useState<boolean>(false);
   const [useStudentInfo, setUseStudentInfo] = useState<boolean>(true);
   const [schoolYearTitle, setSchoolYearTitle] = useState<string>(DEFAULT_SCHOOL_YEAR_TITLE);
+  const [authorName, setAuthorName] = useState<string>('');
 
   const resolvedSchoolName = (() => {
     const rawSchool = (studentProfile?.schoolName || '').trim();
@@ -329,7 +330,7 @@ export const PrintView: React.FC<PrintViewProps> = ({ session, onBack, studentPr
         <td style="width:55%; vertical-align:top; padding-bottom:8pt; font-size:12pt; line-height:1.4; border:none;">
           <div style="font-weight:bold; text-transform:uppercase;">${escapeHtml(resolvedSchoolName)}</div>
           <div>Họ và tên học sinh: ${studentNameHtml}</div>
-          <div>Lớp: ${studentClassHtml} &nbsp;&nbsp; Số báo danh: ..................</div>
+          <div>Lớp: ${studentClassHtml} &nbsp;&nbsp; Số thứ tự: ..................</div>
         </td>
         <td style="width:45%; vertical-align:top; text-align:right; padding-bottom:8pt; font-size:12pt; line-height:1.4; border:none;">
           ${schoolYearRowHtml}
@@ -344,7 +345,7 @@ export const PrintView: React.FC<PrintViewProps> = ({ session, onBack, studentPr
         ${escapeHtml(session.lessonTitle)}
       </p>
       <p style="font-size:11.5pt; font-style:italic; color:#475569; margin:0;">
-        (Đề gồm ${session.totalQuestions} câu hỏi trắc nghiệm khách quan • Biên soạn: GV: Ms. Trúc Tin Học)
+        (Đề gồm ${session.totalQuestions} câu hỏi trắc nghiệm khách quan • Biên soạn: ${authorName.trim() ? escapeHtml(authorName.trim()) : '............................'})
       </p>
     </div>
 
@@ -461,20 +462,34 @@ export const PrintView: React.FC<PrintViewProps> = ({ session, onBack, studentPr
           </button>
         </div>
 
-        {/* Ô tùy chỉnh nhanh năm học trên bản in và file Word */}
-        <div className="w-full pt-2 border-t border-slate-100 flex flex-wrap items-center gap-2 text-xs">
-          <label htmlFor="print-exam-header-input" className="font-bold text-slate-700 shrink-0">
-            Năm học (góc phải):
-          </label>
-          <input
-            id="print-exam-header-input"
-            type="text"
-            value={schoolYearTitle}
-            onChange={(e) => setSchoolYearTitle(e.target.value)}
-            placeholder={DEFAULT_SCHOOL_YEAR_TITLE}
-            className="flex-1 min-w-[220px] px-3 py-1.5 rounded-xl border border-slate-200 bg-slate-50 focus:bg-white focus:outline-hidden focus:ring-2 focus:ring-indigo-500 text-slate-800 font-semibold"
-          />
-          <span className="text-[11px] text-slate-500">(Có thể sửa hoặc xóa trống nếu không muốn hiện)</span>
+        {/* Ô tùy chỉnh nhanh năm học và tên giáo viên biên soạn trên bản in và file Word */}
+        <div className="w-full pt-2 border-t border-slate-100 grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+          <div className="flex items-center gap-2">
+            <label htmlFor="print-exam-header-input" className="font-bold text-slate-700 shrink-0">
+              Năm học:
+            </label>
+            <input
+              id="print-exam-header-input"
+              type="text"
+              value={schoolYearTitle}
+              onChange={(e) => setSchoolYearTitle(e.target.value)}
+              placeholder={DEFAULT_SCHOOL_YEAR_TITLE}
+              className="flex-1 min-w-0 px-3 py-1.5 rounded-xl border border-slate-200 bg-slate-50 focus:bg-white focus:outline-hidden focus:ring-2 focus:ring-indigo-500 text-slate-800 font-semibold"
+            />
+          </div>
+          <div className="flex items-center gap-2">
+            <label htmlFor="print-exam-author-input" className="font-bold text-slate-700 shrink-0">
+              Biên soạn:
+            </label>
+            <input
+              id="print-exam-author-input"
+              type="text"
+              value={authorName}
+              onChange={(e) => setAuthorName(e.target.value)}
+              placeholder="Giáo viên tự nhập tên vào đây..."
+              className="flex-1 min-w-0 px-3 py-1.5 rounded-xl border border-slate-200 bg-slate-50 focus:bg-white focus:outline-hidden focus:ring-2 focus:ring-indigo-500 text-slate-800 font-semibold"
+            />
+          </div>
         </div>
       </div>
 
@@ -508,7 +523,7 @@ export const PrintView: React.FC<PrintViewProps> = ({ session, onBack, studentPr
                   ) : (
                     `${session.gradeNumber || ''}........`
                   )}{' '}
-                  Số báo danh: ..................
+                  Số thứ tự: ..................
                 </p>
               </div>
             </div>
@@ -528,7 +543,8 @@ export const PrintView: React.FC<PrintViewProps> = ({ session, onBack, studentPr
               {session.lessonTitle}
             </h1>
             <p className="text-xs italic text-slate-600">
-              (Đề gồm {session.totalQuestions} câu hỏi trắc nghiệm khách quan • Biên soạn: GV: Ms. Trúc Tin Học)
+              (Đề gồm {session.totalQuestions} câu hỏi trắc nghiệm khách quan • Biên soạn:{' '}
+              {authorName.trim() ? authorName.trim() : '............................'})
             </p>
           </div>
         </div>
