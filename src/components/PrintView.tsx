@@ -1,8 +1,10 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { QuizSession, StudentProfile, Question } from '../types/quiz';
 import { Printer, ArrowLeft, CheckSquare, Eye, EyeOff } from 'lucide-react';
 import { DifficultyBadge } from './DifficultyBadge';
 import schoolLogo from '../assets/logo-thcs-tan-binh.jpg';
+
+const DEFAULT_EXAM_HEADER_TITLE = 'ĐỀ KIỂM TRA CUỐI KỲ 1 - NĂM HỌC 2026 - 2027';
 
 interface PrintViewProps {
   session: QuizSession;
@@ -14,9 +16,20 @@ export const PrintView: React.FC<PrintViewProps> = ({ session, onBack, studentPr
   const [includeAnswers, setIncludeAnswers] = useState<boolean>(true);
   const [includeExplanations, setIncludeExplanations] = useState<boolean>(false);
   const [useStudentInfo, setUseStudentInfo] = useState<boolean>(true);
+  const [examHeaderTitle, setExamHeaderTitle] = useState<string>(DEFAULT_EXAM_HEADER_TITLE);
+
+  // Tự động cập nhật tiêu đề trang in (document.title) để bỏ dòng "GIA SƯ TIN HỌC THCS - GV: Ms. Trúc Tin Học.AI"
+  useEffect(() => {
+    const previousTitle = document.title;
+    document.title = examHeaderTitle.trim() || DEFAULT_EXAM_HEADER_TITLE;
+    return () => {
+      document.title = previousTitle;
+    };
+  }, [examHeaderTitle]);
 
   const handlePrint = () => {
     document.body.classList.remove('printing-certificates');
+    document.title = examHeaderTitle.trim() || DEFAULT_EXAM_HEADER_TITLE;
     window.print();
   };
 
@@ -152,6 +165,21 @@ export const PrintView: React.FC<PrintViewProps> = ({ session, onBack, studentPr
             <span>In đề thi / Lưu PDF</span>
           </button>
         </div>
+
+        {/* Ô tùy chỉnh nhanh tiêu đề kỳ kiểm tra trên bản in */}
+        <div className="w-full pt-2 border-t border-slate-100 flex flex-wrap items-center gap-2 text-xs">
+          <label htmlFor="print-exam-header-input" className="font-bold text-slate-700 shrink-0">
+            Tiêu đề kỳ kiểm tra:
+          </label>
+          <input
+            id="print-exam-header-input"
+            type="text"
+            value={examHeaderTitle}
+            onChange={(e) => setExamHeaderTitle(e.target.value)}
+            placeholder={DEFAULT_EXAM_HEADER_TITLE}
+            className="flex-1 min-w-[240px] px-3 py-1.5 rounded-xl border border-slate-200 bg-slate-50 focus:bg-white focus:outline-hidden focus:ring-2 focus:ring-indigo-500 text-slate-800 font-semibold"
+          />
+        </div>
       </div>
 
       {/* Printable Sheet */}
@@ -196,7 +224,7 @@ export const PrintView: React.FC<PrintViewProps> = ({ session, onBack, studentPr
             </div>
             <div className="text-right">
               <p className="font-bold uppercase tracking-wider text-indigo-900">
-                GIA SƯ TIN HỌC - GV: MS. TRÚC TIN HỌC
+                {examHeaderTitle.trim() || DEFAULT_EXAM_HEADER_TITLE}
               </p>
               <p>Môn: <strong>Tin học {session.grade || (studentProfile?.grade ? studentProfile.grade : 'THCS')}</strong></p>
               <p>Thời gian làm bài: <strong>{Math.round(session.totalQuestions * 1.5)} phút</strong></p>

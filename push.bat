@@ -9,7 +9,7 @@ if %errorlevel% neq 0 (
     exit /b %errorlevel%
 )
 git add .
-git commit -m "fix: sua loi in PDF trang trang va dong bo danh sach tai khoan giao vien qua Firebase tren moi may"
+git commit -m "feat: doi tieu de de kiem tra khi in thanh DE KIEM TRA CUOI KY 1 - NAM HOC 2026 - 2027"
 git push origin main
 echo.
 echo ========================================================
