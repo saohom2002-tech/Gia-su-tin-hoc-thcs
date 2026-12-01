@@ -9,7 +9,7 @@ if %errorlevel% neq 0 (
     exit /b %errorlevel%
 )
 git add .
-git commit -m "fix: sua loi in de thi / luu PDF ra trang trang va chuan hoa kho giay A4 doc"
+git commit -m "fix: sua loi in PDF trang trang va dong bo danh sach tai khoan giao vien qua Firebase tren moi may"
 git push origin main
 echo.
 echo ========================================================

@@ -75,6 +75,38 @@ export const DEFAULT_TEACHER_ACCOUNTS: TeacherAccount[] = [
 ];
 
 /**
+ * Chuẩn hóa danh sách tài khoản giáo viên từ Firebase (hỗ trợ cả Array và Object)
+ */
+function normalizeTeacherAccounts(raw: any): TeacherAccount[] {
+  const list: any[] = Array.isArray(raw)
+    ? raw
+    : raw && typeof raw === 'object'
+    ? Object.values(raw)
+    : [];
+
+  const map = new Map<string, TeacherAccount>();
+  list.forEach((item) => {
+    if (!item || typeof item !== 'object' || !item.email) return;
+    const cleanEmail = String(item.email).trim().toLowerCase();
+    if (!cleanEmail || !cleanEmail.includes('@')) return;
+    map.set(cleanEmail, {
+      email: cleanEmail,
+      name: String(item.name || cleanEmail.split('@')[0]).trim(),
+      passcode: String(item.passcode || '1234').trim() || '1234',
+      mustChangePassword: item.mustChangePassword === true,
+      createdAt: typeof item.createdAt === 'number' ? item.createdAt : Date.now(),
+    });
+  });
+
+  // Đảm bảo tài khoản Quản trị trưởng luôn tồn tại
+  if (!map.has(ADMIN_EMAIL.toLowerCase())) {
+    map.set(ADMIN_EMAIL.toLowerCase(), DEFAULT_TEACHER_ACCOUNTS[0]);
+  }
+
+  return Array.from(map.values());
+}
+
+/**
  * Lấy danh sách tài khoản giáo viên đã lưu trong máy
  */
 export function getStoredTeacherAccounts(): TeacherAccount[] {
@@ -82,47 +114,144 @@ export function getStoredTeacherAccounts(): TeacherAccount[] {
     const raw = localStorage.getItem(TEACHER_ACCOUNTS_KEY);
     if (raw) {
       const parsed = JSON.parse(raw);
-      if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+      const normalized = normalizeTeacherAccounts(parsed);
+      if (normalized.length > 0) return normalized;
     }
   } catch {}
   return DEFAULT_TEACHER_ACCOUNTS;
 }
 
 /**
- * Lưu danh sách tài khoản giáo viên vào localStorage và đồng bộ Firebase
+ * Lưu danh sách tài khoản giáo viên vào localStorage và đồng bộ lên Firebase Realtime Database
  */
-export async function saveTeacherAccounts(accounts: TeacherAccount[]): Promise<boolean> {
+export async function saveTeacherAccounts(
+  accounts: TeacherAccount[]
+): Promise<{ syncedCloud: boolean; error?: string }> {
+  const cleanAccounts = sanitizeForFirebase(normalizeTeacherAccounts(accounts));
   try {
-    localStorage.setItem(TEACHER_ACCOUNTS_KEY, JSON.stringify(accounts));
+    localStorage.setItem(TEACHER_ACCOUNTS_KEY, JSON.stringify(cleanAccounts));
+  } catch {}
+
+  try {
     const refPath = ref(db, TEACHER_ACCOUNTS_REF_PATH);
-    await set(refPath, accounts);
-    return true;
-  } catch (err) {
-    console.warn('Lỗi lưu danh sách giáo viên lên Firebase, dùng local:', err);
-    return true;
+    await set(refPath, cleanAccounts);
+    return { syncedCloud: true };
+  } catch (err: any) {
+    console.warn('Lỗi lưu danh sách giáo viên lên Firebase:', err);
+    return {
+      syncedCloud: false,
+      error: err?.message || 'Không kết nối được Firebase Realtime Database',
+    };
   }
 }
 
 /**
- * Đăng ký lắng nghe thay đổi danh sách giáo viên từ Firebase
+ * Tải trực tiếp danh sách tài khoản giáo viên mới nhất từ Firebase Realtime Database
  */
-export function subscribeToTeacherAccounts(onUpdate: (accounts: TeacherAccount[]) => void): () => void {
+export async function fetchTeacherAccountsFromFirebase(): Promise<{
+  accounts: TeacherAccount[];
+  fromCloud: boolean;
+}> {
+  try {
+    const refPath = ref(db, TEACHER_ACCOUNTS_REF_PATH);
+    const snapshot = await get(refPath);
+    if (snapshot.exists()) {
+      const remoteList = normalizeTeacherAccounts(snapshot.val());
+      if (remoteList.length > 0) {
+        try {
+          localStorage.setItem(TEACHER_ACCOUNTS_KEY, JSON.stringify(remoteList));
+        } catch {}
+        return { accounts: remoteList, fromCloud: true };
+      }
+    }
+
+    // Nếu trên Firebase chưa có dữ liệu nhưng máy này đã tạo sẵn nhiều giáo viên, tự đẩy lên đám mây
+    const localList = getStoredTeacherAccounts();
+    if (localList.length > DEFAULT_TEACHER_ACCOUNTS.length) {
+      await saveTeacherAccounts(localList);
+    }
+    return { accounts: localList, fromCloud: false };
+  } catch (err) {
+    console.warn('Không thể tải danh sách giáo viên từ Firebase, dùng bộ nhớ máy:', err);
+    return { accounts: getStoredTeacherAccounts(), fromCloud: false };
+  }
+}
+
+/**
+ * Hợp nhất danh sách giáo viên giữa máy hiện tại và đám mây Firebase (không làm mất tài khoản của bất kỳ máy nào)
+ */
+export async function syncLocalTeachersToFirebase(): Promise<{
+  success: boolean;
+  accounts: TeacherAccount[];
+  syncedCloud: boolean;
+  error?: string;
+}> {
+  const localList = getStoredTeacherAccounts();
+  let remoteList: TeacherAccount[] = [];
+  try {
+    const snapshot = await get(ref(db, TEACHER_ACCOUNTS_REF_PATH));
+    if (snapshot.exists()) {
+      remoteList = normalizeTeacherAccounts(snapshot.val());
+    }
+  } catch {}
+
+  // Hợp nhất theo email: ưu tiên bản ghi đã đổi mật khẩu riêng hoặc mới hơn
+  const mergedMap = new Map<string, TeacherAccount>();
+  remoteList.forEach((t) => mergedMap.set(t.email.toLowerCase(), t));
+  localList.forEach((t) => {
+    const key = t.email.toLowerCase();
+    const existing = mergedMap.get(key);
+    if (!existing) {
+      mergedMap.set(key, t);
+    } else if (existing.mustChangePassword && !t.mustChangePassword && t.passcode !== '1234') {
+      mergedMap.set(key, t);
+    }
+  });
+
+  const merged = normalizeTeacherAccounts(Array.from(mergedMap.values()));
+  const saveRes = await saveTeacherAccounts(merged);
+  return {
+    success: saveRes.syncedCloud,
+    accounts: merged,
+    syncedCloud: saveRes.syncedCloud,
+    error: saveRes.error,
+  };
+}
+
+/**
+ * Đăng ký lắng nghe thay đổi danh sách giáo viên thời gian thực từ Firebase
+ */
+export function subscribeToTeacherAccounts(
+  onUpdate: (accounts: TeacherAccount[], fromCloud?: boolean) => void
+): () => void {
   const refPath = ref(db, TEACHER_ACCOUNTS_REF_PATH);
   const unsubscribe = onValue(
     refPath,
     (snapshot) => {
-      const val = snapshot.val();
-      if (Array.isArray(val) && val.length > 0) {
-        try {
-          localStorage.setItem(TEACHER_ACCOUNTS_KEY, JSON.stringify(val));
-        } catch {}
-        onUpdate(val);
+      if (snapshot.exists()) {
+        const remoteList = normalizeTeacherAccounts(snapshot.val());
+        if (remoteList.length > 0) {
+          try {
+            localStorage.setItem(TEACHER_ACCOUNTS_KEY, JSON.stringify(remoteList));
+          } catch {}
+          onUpdate(remoteList, true);
+          return;
+        }
+      }
+
+      // Nếu đám mây đang trống nhưng máy hiện tại đã tạo thêm tài khoản giáo viên -> tự động đẩy lên đám mây
+      const localList = getStoredTeacherAccounts();
+      if (localList.length > DEFAULT_TEACHER_ACCOUNTS.length) {
+        saveTeacherAccounts(localList).then((res) => {
+          onUpdate(localList, res.syncedCloud);
+        });
       } else {
-        onUpdate(getStoredTeacherAccounts());
+        onUpdate(localList, false);
       }
     },
-    () => {
-      onUpdate(getStoredTeacherAccounts());
+    (err) => {
+      console.warn('Lỗi lắng nghe system_teacher_accounts trên Firebase:', err);
+      onUpdate(getStoredTeacherAccounts(), false);
     }
   );
   return unsubscribe;
@@ -242,12 +371,29 @@ export function signInTeacherWithEmail(
 }
 
 /**
- * Đổi mật khẩu tài khoản Giáo viên và tự động đăng nhập
+ * Đăng nhập Giáo viên (Tự động tải danh sách mới nhất từ Firebase trước khi kiểm tra)
+ */
+export async function signInTeacherWithEmailAsync(
+  email: string,
+  passcode: string
+): Promise<{
+  success: boolean;
+  session?: AdminSession;
+  requireChangePassword?: boolean;
+  email?: string;
+  error?: string;
+}> {
+  await fetchTeacherAccountsFromFirebase();
+  return signInTeacherWithEmail(email, passcode);
+}
+
+/**
+ * Đổi mật khẩu tài khoản Giáo viên và tự động đăng nhập (Đồng bộ trực tiếp với Firebase)
  */
 export async function changeTeacherPassword(
   email: string,
   newPassword: string
-): Promise<{ success: boolean; session?: AdminSession; error?: string }> {
+): Promise<{ success: boolean; session?: AdminSession; syncedCloud?: boolean; error?: string }> {
   const cleanEmail = email.trim().toLowerCase();
   const cleanPass = newPassword.trim();
 
@@ -258,7 +404,7 @@ export async function changeTeacherPassword(
     return { success: false, error: 'Vui lòng chọn mật khẩu mới khác mật khẩu mặc định 1234!' };
   }
 
-  const teachers = getStoredTeacherAccounts();
+  const { accounts: teachers } = await fetchTeacherAccountsFromFirebase();
   const existingIdx = teachers.findIndex((t) => t.email.toLowerCase() === cleanEmail);
   let updatedTeachers: TeacherAccount[];
 
@@ -279,7 +425,7 @@ export async function changeTeacherPassword(
     ];
   }
 
-  await saveTeacherAccounts(updatedTeachers);
+  const saveRes = await saveTeacherAccounts(updatedTeachers);
 
   const matched = updatedTeachers.find((t) => t.email.toLowerCase() === cleanEmail);
   const session: AdminSession = {
@@ -291,16 +437,16 @@ export async function changeTeacherPassword(
     loginTime: Date.now(),
   };
   saveAdminSession(session);
-  return { success: true, session };
+  return { success: true, session, syncedCloud: saveRes.syncedCloud };
 }
 
 /**
- * Thêm tài khoản Giáo viên mới (chỉ Admin thực hiện)
+ * Thêm tài khoản Giáo viên mới (chỉ Admin thực hiện - tự hợp nhất với đám mây trước khi lưu)
  */
 export async function addTeacherAccount(
   email: string,
   name: string
-): Promise<{ success: boolean; error?: string }> {
+): Promise<{ success: boolean; syncedCloud?: boolean; error?: string }> {
   const cleanEmail = email.trim().toLowerCase();
   const cleanName = name.trim() || cleanEmail.split('@')[0];
 
@@ -308,7 +454,8 @@ export async function addTeacherAccount(
     return { success: false, error: 'Địa chỉ Email Gmail không hợp lệ!' };
   }
 
-  const teachers = getStoredTeacherAccounts();
+  // Luôn lấy danh sách mới nhất từ Firebase để không ghi đè mất tài khoản tạo từ máy khác
+  const { accounts: teachers } = await fetchTeacherAccountsFromFirebase();
   if (teachers.some((t) => t.email.toLowerCase() === cleanEmail)) {
     return { success: false, error: `Tài khoản "${cleanEmail}" đã có trong danh sách Giáo viên!` };
   }
@@ -322,8 +469,8 @@ export async function addTeacherAccount(
   };
 
   const updated = [...teachers, newAccount];
-  await saveTeacherAccounts(updated);
-  return { success: true };
+  const saveRes = await saveTeacherAccounts(updated);
+  return { success: true, syncedCloud: saveRes.syncedCloud, error: saveRes.error };
 }
 
 /**
@@ -331,9 +478,9 @@ export async function addTeacherAccount(
  */
 export async function resetTeacherPasswordToDefault(
   email: string
-): Promise<{ success: boolean; error?: string }> {
+): Promise<{ success: boolean; syncedCloud?: boolean; error?: string }> {
   const cleanEmail = email.trim().toLowerCase();
-  const teachers = getStoredTeacherAccounts();
+  const { accounts: teachers } = await fetchTeacherAccountsFromFirebase();
   const existingIdx = teachers.findIndex((t) => t.email.toLowerCase() === cleanEmail);
 
   if (existingIdx < 0) {
@@ -344,8 +491,8 @@ export async function resetTeacherPasswordToDefault(
     idx === existingIdx ? { ...t, passcode: '1234', mustChangePassword: true } : t
   );
 
-  await saveTeacherAccounts(updated);
-  return { success: true };
+  const saveRes = await saveTeacherAccounts(updated);
+  return { success: true, syncedCloud: saveRes.syncedCloud, error: saveRes.error };
 }
 
 /**
@@ -353,20 +500,20 @@ export async function resetTeacherPasswordToDefault(
  */
 export async function removeTeacherAccount(
   email: string
-): Promise<{ success: boolean; error?: string }> {
+): Promise<{ success: boolean; syncedCloud?: boolean; error?: string }> {
   const cleanEmail = email.trim().toLowerCase();
   if (cleanEmail === ADMIN_EMAIL.toLowerCase()) {
     return { success: false, error: 'Không thể xóa tài khoản Quản trị trưởng (Ms. Trúc)!' };
   }
 
-  const teachers = getStoredTeacherAccounts();
+  const { accounts: teachers } = await fetchTeacherAccountsFromFirebase();
   const updated = teachers.filter((t) => t.email.toLowerCase() !== cleanEmail);
-  await saveTeacherAccounts(updated);
-  return { success: true };
+  const saveRes = await saveTeacherAccounts(updated);
+  return { success: true, syncedCloud: saveRes.syncedCloud, error: saveRes.error };
 }
 
 /**
- * Đăng nhập Admin bằng Google Popup
+ * Đăng nhập Admin bằng Google Popup (Kiểm tra quyền trên danh sách mới nhất từ Firebase)
  */
 export async function signInAdminWithGoogle(): Promise<{
   success: boolean;
@@ -378,6 +525,9 @@ export async function signInAdminWithGoogle(): Promise<{
     provider.setCustomParameters({ prompt: 'select_account' });
     const result = await signInWithPopup(auth, provider);
     const user = result.user;
+
+    // Tải danh sách mới nhất từ Firebase trước khi kiểm tra quyền
+    await fetchTeacherAccountsFromFirebase();
 
     if (!isAuthorizedAdmin(user.email)) {
       await signOut(auth);

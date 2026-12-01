@@ -64,6 +64,7 @@ import {
   getLocalCustomExams,
   subscribeToCurriculumBank,
   subscribeToGSheetWebhookUrl,
+  subscribeToTeacherAccounts,
   getStoredAdminSession,
   saveAdminSession,
   isAuthorizedAdmin,
@@ -377,11 +378,19 @@ export default function App() {
       setGlobalWebhookUrl(url);
     });
 
+    // Luôn đồng bộ danh sách tài khoản Giáo viên từ đám mây Firebase ngay khi mở ứng dụng trên mọi máy
+    const unsubscribeTeachers = subscribeToTeacherAccounts(() => {
+      // Nếu phiên đang đăng nhập bị thu hồi quyền trên đám mây thì tự động cập nhật
+      const currentSess = getStoredAdminSession();
+      setAdminSession(currentSess);
+    });
+
     return () => {
       unsubscribeScores();
       unsubscribeExams();
       unsubscribeCurriculumBank();
       unsubscribeGSheetWebhook();
+      unsubscribeTeachers();
     };
   }, []);
 

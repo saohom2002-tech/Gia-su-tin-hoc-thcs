@@ -12,13 +12,16 @@ import {
   AlertCircle,
   X,
   Lock,
-  Sparkles
+  Sparkles,
+  Cloud,
+  RefreshCw
 } from 'lucide-react';
 import {
   ADMIN_EMAIL,
   TeacherAccount,
   getStoredTeacherAccounts,
   subscribeToTeacherAccounts,
+  syncLocalTeachersToFirebase,
   addTeacherAccount,
   resetTeacherPasswordToDefault,
   removeTeacherAccount
@@ -40,19 +43,48 @@ export const TeacherManagementModal: React.FC<TeacherManagementModalProps> = ({
   const [newEmail, setNewEmail] = useState('');
   const [newName, setNewName] = useState('');
   const [isLoading, setIsLoading] = useState(false);
+  const [isSyncingCloud, setIsSyncingCloud] = useState(false);
+  const [cloudSynced, setCloudSynced] = useState<boolean | null>(null);
   const [statusMessage, setStatusMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
 
   useEffect(() => {
     if (!isOpen) return;
-    const unsubscribe = subscribeToTeacherAccounts((list) => {
+    const unsubscribe = subscribeToTeacherAccounts((list, fromCloud) => {
       if (list && list.length > 0) {
         setTeachers(list);
+      }
+      if (typeof fromCloud === 'boolean') {
+        setCloudSynced(fromCloud);
       }
     });
     return () => unsubscribe();
   }, [isOpen]);
 
   if (!isOpen) return null;
+
+  const handleManualCloudSync = async () => {
+    sound.playClick();
+    setIsSyncingCloud(true);
+    setStatusMessage(null);
+    const res = await syncLocalTeachersToFirebase();
+    setIsSyncingCloud(false);
+    setTeachers(res.accounts);
+    setCloudSynced(res.syncedCloud);
+
+    if (res.syncedCloud) {
+      sound.playCorrect();
+      setStatusMessage({
+        type: 'success',
+        text: `☁️ Đã đồng bộ thành công toàn bộ ${res.accounts.length} tài khoản Giáo viên lên đám mây Firebase! Giờ mở bất kỳ máy tính hay điện thoại nào khác cũng sẽ thấy đủ danh sách này.`,
+      });
+    } else {
+      sound.playWrong();
+      setStatusMessage({
+        type: 'error',
+        text: `⚠️ Chưa đồng bộ được lên Firebase (${res.error || 'Lỗi mạng hoặc quyền Firebase'}). Vui lòng kiểm tra kết nối Internet rồi bấm lại nút Đồng bộ đám mây.`,
+      });
+    }
+  };
 
   const handleAddTeacher = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -80,9 +112,12 @@ export const TeacherManagementModal: React.FC<TeacherManagementModalProps> = ({
       sound.playCorrect();
       setNewEmail('');
       setNewName('');
+      setCloudSynced(Boolean(res.syncedCloud));
       setStatusMessage({
-        type: 'success',
-        text: `Đã cấp quyền cho tài khoản "${cleanEmail}" thành công! Mật khẩu khởi tạo ban đầu là 1234.`,
+        type: res.syncedCloud ? 'success' : 'error',
+        text: res.syncedCloud
+          ? `☁️ Đã cấp quyền và đồng bộ tài khoản "${cleanEmail}" lên đám mây Firebase thành công! Mật khẩu ban đầu là 1234 — giáo viên có thể đăng nhập từ bất kỳ máy tính nào.`
+          : `⚠️ Đã lưu "${cleanEmail}" trên máy này nhưng CHƯA đẩy lên được Firebase (${res.error || 'mất mạng'}). Hãy bấm nút "Đồng bộ đám mây" để các máy khác nhìn thấy.`,
       });
       setTeachers(getStoredTeacherAccounts());
     } else {
@@ -243,13 +278,36 @@ export const TeacherManagementModal: React.FC<TeacherManagementModalProps> = ({
 
           {/* 2. DANH SÁCH GIÁO VIÊN ĐÃ CẤP QUYỀN */}
           <div className="p-4 sm:p-5 rounded-2xl bg-white border border-slate-200 shadow-xs space-y-3">
-            <div className="flex items-center justify-between pb-2 border-b border-slate-100">
-              <h4 className="text-xs sm:text-sm font-extrabold text-slate-800 uppercase tracking-tight flex items-center gap-2">
-                <span>Danh Sách Giáo Viên Được Cấp Quyền</span>
-                <span className="px-2 py-0.5 rounded-full bg-indigo-100 text-indigo-800 text-[11px] font-black">
-                  {teachers.length}
-                </span>
-              </h4>
+            <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-slate-100">
+              <div className="flex items-center gap-2">
+                <h4 className="text-xs sm:text-sm font-extrabold text-slate-800 uppercase tracking-tight flex items-center gap-2">
+                  <span>Danh Sách Giáo Viên Được Cấp Quyền</span>
+                  <span className="px-2 py-0.5 rounded-full bg-indigo-100 text-indigo-800 text-[11px] font-black">
+                    {teachers.length}
+                  </span>
+                </h4>
+                {cloudSynced === true && (
+                  <span className="px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 text-[10px] font-bold inline-flex items-center gap-1">
+                    <Cloud className="w-3 h-3" /> Đã đồng bộ đám mây
+                  </span>
+                )}
+                {cloudSynced === false && (
+                  <span className="px-2 py-0.5 rounded-full bg-amber-50 text-amber-800 border border-amber-200 text-[10px] font-bold inline-flex items-center gap-1">
+                    ⚠️ Chưa lên đám mây
+                  </span>
+                )}
+              </div>
+
+              <button
+                type="button"
+                onClick={handleManualCloudSync}
+                disabled={isSyncingCloud}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 text-[11px] font-bold transition-colors cursor-pointer disabled:opacity-50"
+                title="Hợp nhất và đẩy danh sách giáo viên giữa máy này với đám mây Firebase để dùng chung trên mọi thiết bị"
+              >
+                <RefreshCw className={`w-3.5 h-3.5 ${isSyncingCloud ? 'animate-spin' : ''}`} />
+                <span>{isSyncingCloud ? 'Đang đồng bộ...' : 'Đồng bộ đám mây'}</span>
+              </button>
             </div>
 
             <div className="divide-y divide-slate-100">

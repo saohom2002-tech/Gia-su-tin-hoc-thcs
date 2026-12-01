@@ -21,7 +21,8 @@ import {
   AdminSession,
   getStoredAdminSession,
   signInAdminWithGoogle,
-  signInTeacherWithEmail,
+  signInTeacherWithEmailAsync,
+  subscribeToTeacherAccounts,
   changeTeacherPassword,
   signOutAdmin,
 } from '../../services/firebase';
@@ -73,13 +74,16 @@ export const AdminAuthModal: React.FC<AdminAuthModalProps> = ({
       if (!adminSession) {
         setTab('login');
       }
+      // Luôn đồng bộ danh sách tài khoản giáo viên mới nhất từ Firebase khi mở khung đăng nhập
+      const unsub = subscribeToTeacherAccounts(() => {});
+      return () => unsub();
     }
   }, [isOpen, adminSession]);
 
   if (!isOpen) return null;
 
-  // Xử lý đăng nhập Giáo viên bằng Email & Mật khẩu
-  const handleTeacherEmailLogin = (e: React.FormEvent) => {
+  // Xử lý đăng nhập Giáo viên bằng Email & Mật khẩu (Kiểm tra trực tiếp danh sách mới nhất từ Firebase)
+  const handleTeacherEmailLogin = async (e: React.FormEvent) => {
     e.preventDefault();
     sound.playClick();
 
@@ -96,8 +100,8 @@ export const AdminAuthModal: React.FC<AdminAuthModalProps> = ({
     setErrorMessage('');
     setSuccessMessage('');
 
-    setTimeout(() => {
-      const res = signInTeacherWithEmail(emailInput, passcodeInput);
+    try {
+      const res = await signInTeacherWithEmailAsync(emailInput, passcodeInput);
       setIsLoading(false);
 
       if (res.requireChangePassword && res.email) {
@@ -121,7 +125,11 @@ export const AdminAuthModal: React.FC<AdminAuthModalProps> = ({
         sound.playWrong();
         setErrorMessage(res.error || 'Email hoặc mật khẩu không chính xác!');
       }
-    }, 300);
+    } catch (err: any) {
+      setIsLoading(false);
+      sound.playWrong();
+      setErrorMessage(err?.message || 'Lỗi kết nối khi kiểm tra tài khoản Giáo viên.');
+    }
   };
 
   // Xử lý đổi mật khẩu lần đầu bắt buộc
