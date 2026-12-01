@@ -74,7 +74,7 @@ export const BgmMusicPlayer: React.FC = () => {
   const volumePercent = Math.round(bgmState.volume * 100);
 
   return (
-    <aside aria-label="Bộ điều khiển nhạc nền" className="fixed bottom-4 right-4 sm:bottom-5 sm:right-5 z-40 flex flex-col items-end select-none">
+    <aside aria-label="Bộ điều khiển nhạc nền" className="no-print print:hidden fixed bottom-4 right-4 sm:bottom-5 sm:right-5 z-40 flex flex-col items-end select-none">
       {/* POPUP BẢNG ĐIỀU KHIỂN CHI TIẾT */}
       {isOpen && (
         <div

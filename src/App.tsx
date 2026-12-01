@@ -2112,8 +2112,8 @@ export default function App() {
         isAdminLoggedIn={Boolean(adminSession && isAuthorizedAdmin(adminSession.email))}
       />
 
-      {/* Trình phát nhạc nền không lời chuẩn Wayground / Lofi Focus */}
-      <BgmMusicPlayer />
+      {/* Trình phát nhạc nền không lời chuẩn Wayground / Lofi Focus (ẩn khi đang ở màn hình in đề) */}
+      {step !== 'print' && <BgmMusicPlayer />}
     </div>
   );
 }

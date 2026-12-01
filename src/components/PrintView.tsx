@@ -112,6 +112,29 @@ export const PrintView: React.FC<PrintViewProps> = ({ session, onBack, studentPr
     return optionLetters[q.correctAnswer ?? 0] || 'A';
   };
 
+  const formatQuestionStem = (text: string, qType: string): string => {
+    const raw = String(text || '');
+    if (qType === 'fill_blank') {
+      return raw.replace(/\[(\d+)\]/g, '............ ($1) ............');
+    }
+    return raw;
+  };
+
+  const formatMatchingAnswerText = (q: Question): string => {
+    const leftItems = q.matchingLeft || [];
+    const rightItems = q.matchingRight || [];
+    return Object.entries(q.correctMatches || {})
+      .map(([lId, rId]) => {
+        const lIdx = leftItems.findIndex((item) => item.id === lId);
+        const rIdx = rightItems.findIndex((item) => item.id === rId);
+        const leftLabel = lIdx >= 0 ? String(lIdx + 1) : String(lId).replace(/^left-/i, '');
+        const rightLabel =
+          rIdx >= 0 ? String.fromCharCode(97 + rIdx) : String(rId).replace(/^right-/i, '');
+        return `${leftLabel}-${rightLabel}`;
+      })
+      .join('; ');
+  };
+
   // Xuất file Word (.doc) chuẩn Times New Roman, khổ A4 để giáo viên chỉnh sửa dễ dàng
   const handleExportWord = () => {
     const studentNameHtml =
@@ -126,7 +149,7 @@ export const PrintView: React.FC<PrintViewProps> = ({ session, onBack, studentPr
     const questionsHtml = session.questions
       .map((q, idx) => {
         const qType = q.type || 'multiple_choice';
-        const qTextHtml = escapeHtml(q.question).replace(/\n/g, '<br/>');
+        const qTextHtml = escapeHtml(formatQuestionStem(q.question, qType)).replace(/\n/g, '<br/>');
         let bodyHtml = '';
 
         if (qType === 'true_false' && Array.isArray(q.trueFalseAnswers) && q.trueFalseAnswers.length > 0) {
@@ -155,15 +178,15 @@ export const PrintView: React.FC<PrintViewProps> = ({ session, onBack, studentPr
         } else if (qType === 'fill_blank') {
           bodyHtml = `<p style="margin:3pt 0 0 14pt; font-size:12pt;"><b>Từ / cụm từ gợi ý:</b> ${escapeHtml(q.wordBank?.join('  |  ') || '')}</p>`;
           if (includeExplanations) {
-            const blanks = q.blankAnswers?.map((w, i) => `[${i + 1}] ${w}`).join('; ') || '';
+            const blanks = q.blankAnswers?.map((w, i) => `(${i + 1}) ${w}`).join('; ') || '';
             bodyHtml += `<p style="margin:4pt 0 0 14pt; font-size:11.5pt; font-style:italic; color:#334155;"><b>Đáp án điền:</b> ${escapeHtml(blanks)}${q.explanation ? ' - ' + escapeHtml(q.explanation) : ''}</p>`;
           }
         } else if (qType === 'matching') {
           const leftHtml = (q.matchingLeft || [])
-            .map((l) => `<div style="margin:2pt 0;">• ${escapeHtml(l.text)}</div>`)
+            .map((l, lIdx) => `<div style="margin:2pt 0;"><b>${lIdx + 1}.</b> ${escapeHtml(l.text)}</div>`)
             .join('');
           const rightHtml = (q.matchingRight || [])
-            .map((r) => `<div style="margin:2pt 0;">• [${escapeHtml(r.id.toUpperCase())}] ${escapeHtml(r.text)}</div>`)
+            .map((r, rIdx) => `<div style="margin:2pt 0;"><b>${String.fromCharCode(97 + rIdx)})</b> ${escapeHtml(r.text)}</div>`)
             .join('');
           bodyHtml = `
             <table style="width:96%; margin:4pt 0 0 14pt; border-collapse:collapse; font-size:12pt;">
@@ -177,9 +200,7 @@ export const PrintView: React.FC<PrintViewProps> = ({ session, onBack, studentPr
               </tr>
             </table>`;
           if (includeExplanations) {
-            const matches = Object.entries(q.correctMatches || {})
-              .map(([l, r]) => `${l}-${r}`)
-              .join('; ');
+            const matches = formatMatchingAnswerText(q);
             bodyHtml += `<p style="margin:4pt 0 0 14pt; font-size:11.5pt; font-style:italic; color:#334155;"><b>Đáp án ghép:</b> ${escapeHtml(matches)}${q.explanation ? ' - ' + escapeHtml(q.explanation) : ''}</p>`;
           }
         } else if (qType === 'drag_drop_order') {
@@ -558,7 +579,7 @@ export const PrintView: React.FC<PrintViewProps> = ({ session, onBack, studentPr
               <div key={q.id} className="print-break-inside-avoid space-y-2">
                 <div className="text-sm font-semibold flex items-start gap-1.5 leading-relaxed">
                   <span className="font-bold shrink-0">Câu {idx + 1}:</span>
-                  <span className="whitespace-pre-line">{q.question}</span>
+                  <span className="whitespace-pre-line">{formatQuestionStem(q.question, qType)}</span>
                 </div>
 
                 {qType === 'true_false' && Array.isArray(q.trueFalseAnswers) && q.trueFalseAnswers.length > 0 ? (
@@ -595,7 +616,7 @@ export const PrintView: React.FC<PrintViewProps> = ({ session, onBack, studentPr
                     </div>
                     {includeExplanations && (
                       <div className="mt-2 p-2 bg-slate-50 border border-slate-200 rounded-lg text-xs text-slate-700 italic">
-                        <strong>Đáp án điền:</strong> {q.blankAnswers?.map((w, i) => `[${i + 1}] ${w}`).join('; ')} - {q.explanation}
+                        <strong>Đáp án điền:</strong> {q.blankAnswers?.map((w, i) => `(${i + 1}) ${w}`).join('; ')} - {q.explanation}
                       </div>
                     )}
                   </div>
@@ -604,20 +625,24 @@ export const PrintView: React.FC<PrintViewProps> = ({ session, onBack, studentPr
                     <div className="grid grid-cols-2 gap-4 border border-slate-300 p-2.5 rounded-lg bg-slate-50/50">
                       <div>
                         <div className="font-bold border-b border-slate-300 pb-1 mb-1">Cột A:</div>
-                        {q.matchingLeft?.map((l) => (
-                          <div key={l.id} className="py-0.5">• {l.text}</div>
+                        {q.matchingLeft?.map((l, lIdx) => (
+                          <div key={l.id} className="py-0.5">
+                            <strong>{lIdx + 1}.</strong> {l.text}
+                          </div>
                         ))}
                       </div>
                       <div>
                         <div className="font-bold border-b border-slate-300 pb-1 mb-1">Cột B:</div>
-                        {q.matchingRight?.map((r) => (
-                          <div key={r.id} className="py-0.5">• [{r.id.toUpperCase()}] {r.text}</div>
+                        {q.matchingRight?.map((r, rIdx) => (
+                          <div key={r.id} className="py-0.5">
+                            <strong>{String.fromCharCode(97 + rIdx)})</strong> {r.text}
+                          </div>
                         ))}
                       </div>
                     </div>
                     {includeExplanations && (
                       <div className="mt-2 p-2 bg-slate-50 border border-slate-200 rounded-lg text-xs text-slate-700 italic">
-                        <strong>Đáp án ghép:</strong> {Object.entries(q.correctMatches || {}).map(([l, r]) => `${l}-${r}`).join('; ')} - {q.explanation}
+                        <strong>Đáp án ghép:</strong> {formatMatchingAnswerText(q)} - {q.explanation}
                       </div>
                     )}
                   </div>

@@ -43,7 +43,9 @@
   }
 
   .no-print,
-  .no-print * {
+  .no-print *,
+  aside[aria-label="Bộ điều khiển nhạc nền"],
+  aside[aria-label="Bộ điều khiển nhạc nền"] * {
     display: none !important;
   }
 
