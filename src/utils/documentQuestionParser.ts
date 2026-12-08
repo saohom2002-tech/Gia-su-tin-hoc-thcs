@@ -8,26 +8,69 @@ export interface ParsedDocumentResult {
 }
 
 /**
- * Bóc tách bảng đáp án trắc nghiệm A, B, C, D ở cuối văn bản (nếu có)
- * Ví dụ: "1.A  2.B  3.C  4.D" hoặc "1-A  2-B" hoặc "Câu 1: A, Câu 2: B"
+ * Bóc tách bảng đáp án trắc nghiệm A, B, C, D (hỗ trợ cả dạng 1.A 2.B, bảng 2 hàng và dãy chữ cái ngang "D D D C A...")
  */
 function extractAnswerKeyMap(text: string): Map<number, number> {
   const answerMap = new Map<number, number>();
 
-  const answerKeySectionRegex = /(?:bảng\s*đáp\s*án|đáp\s*án\s*tham\s*khảo|hướng\s*dẫn\s*chấm)(?:[\s\S]*)$/i;
+  // 1. Tìm khu vực bảng đáp án có tiêu đề rõ ràng
+  const answerKeySectionRegex = /(?:bảng\s*đáp\s*án|đáp\s*án\s*(?:tham\s*khảo|trắc\s*nghiệm|phần\s*i)|hướng\s*dẫn\s*chấm)(?:[\s\S]*)$/i;
   const match = text.match(answerKeySectionRegex);
-  if (!match) return answerMap;
-  const searchArea = match[0];
+  if (match) {
+    const searchArea = match[0];
+    // Dạng: "1. A", "1-A", "1:A", "Câu 1: A"
+    const pairRegex = /(?:^|\s|,|;|\|)(?:câu\s*)?(\d+)\s*[.:\-–=)]\s*([A-D])(?=\s|$|,|;|\||\.)/gi;
+    let m: RegExpExecArray | null;
+    while ((m = pairRegex.exec(searchArea)) !== null) {
+      const qNum = parseInt(m[1], 10);
+      const ansIndex = m[2].toUpperCase().charCodeAt(0) - 65;
+      if (!answerMap.has(qNum) && ansIndex >= 0 && ansIndex <= 3) {
+        answerMap.set(qNum, ansIndex);
+      }
+    }
+  }
 
-  // Regex bắt dạng: "1. A", "1-A", "1:A", "Câu 1: A", "Câu 1. A"
-  const pairRegex = /(?:^|\s|,|;|\|)(?:câu\s*)?(\d+)\s*[.:\-–=]\s*([A-D])(?=\s|$|,|;|\||\.)/gi;
-  let m: RegExpExecArray | null;
-  while ((m = pairRegex.exec(searchArea)) !== null) {
-    const qNum = parseInt(m[1], 10);
-    const ansLetter = m[2].toUpperCase();
-    const ansIndex = ansLetter.charCodeAt(0) - 65; // A=0, B=1, C=2, D=3
-    if (!answerMap.has(qNum) && ansIndex >= 0 && ansIndex <= 3) {
-      answerMap.set(qNum, ansIndex);
+  // 2. Bắt dạng bảng đáp án 2 hàng (Hàng trên: "1 2 3 ... 15", Hàng dưới: "D D D C A ...")
+  const lines = text.split('\n').map((l) => l.trim()).filter(Boolean);
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
+    const cleanLettersLine = line.replace(/^(?:đáp\s*án\s*[:.\-–]?\s*)/i, '').trim();
+    const letterTokens = cleanLettersLine.split(/[\s,;|]+/).filter(Boolean);
+
+    if (
+      letterTokens.length >= 4 &&
+      letterTokens.every((tok) => /^[A-D]$/i.test(tok))
+    ) {
+      // Kiểm tra xem dòng ngay trước có phải hàng đánh số câu (1 2 3 ... 15) không
+      const prevLine = i > 0 ? lines[i - 1].replace(/^(?:câu\s*[:.\-–]?\s*)/i, '').trim() : '';
+      const numTokens = prevLine.split(/[\s,;|]+/).filter(Boolean);
+      const hasMatchingNumRow =
+        numTokens.length === letterTokens.length &&
+        numTokens.every((t) => /^\d{1,3}$/.test(t));
+
+      letterTokens.forEach((tok, idx) => {
+        const qNum = hasMatchingNumRow ? parseInt(numTokens[idx], 10) : idx + 1;
+        const ansIndex = tok.toUpperCase().charCodeAt(0) - 65;
+        if (!answerMap.has(qNum) && ansIndex >= 0 && ansIndex <= 3) {
+          answerMap.set(qNum, ansIndex);
+        }
+      });
+    }
+  }
+
+  // 3. Bắt trường hợp dãy đáp án ngang bị dính ngay đầu một dòng (VD: "D D D C A C A B B A B B C A B II.PHẦN TRẮC NGHIỆM ĐÚNG/SAI")
+  if (answerMap.size === 0) {
+    const inlineSequenceMatch = text.match(
+      /(?:^|\n|\s)((?:[A-D]\s+){4,}[A-D])(?=\s|$|\n|(?:II|III|IV|PHẦN|BẢNG))/
+    );
+    if (inlineSequenceMatch) {
+      const tokens = inlineSequenceMatch[1].trim().split(/\s+/);
+      tokens.forEach((tok, idx) => {
+        const ansIndex = tok.toUpperCase().charCodeAt(0) - 65;
+        if (!answerMap.has(idx + 1) && ansIndex >= 0 && ansIndex <= 3) {
+          answerMap.set(idx + 1, ansIndex);
+        }
+      });
     }
   }
 
@@ -140,10 +183,18 @@ function cleanRawText(raw: string): string {
     .replace(/\n\s*Trang\s+\d+(?:\s*\/\s*\d+)?\s*(?=\n|$)/gi, '\n') // Bỏ chân trang "Trang 1/4"
     .replace(/\t+/g, '   ') // Giữ tab thành khoảng trắng rộng để nhận diện cột phương án
     .replace(/[ ]{2,}/g, '   ') // Bảo toàn khoảng cách từ 2 dấu cách trở lên
+    // Tự động xuống dòng trước các tiêu đề phần lớn: I. PHẦN..., II.PHẦN..., III. PHẦN THỰC HÀNH...
+    .replace(
+      /([^\n])\s*(?=(?:(?:I|II|III|IV)\.\s*(?:PHẦN|TRẮC\s*NGHIỆM|TỰ\s*LUẬN|THỰC\s*HÀNH)|PHẦN\s*(?:I|II|III|IV|1|2|3|4)\b))/gi,
+      '$1\n'
+    )
     // Nếu trong PDF/DOCX "Câu 2:" bị dính trên cùng dòng sau phương án D của câu trước, tự ngắt xuống dòng
-    .replace(/([^\n])\s*(?=(?:Câu|Bài)\s*\d+\s*(?:\([^)]*\)\s*)?[.:\-–])/gi, '$1\n')
-    // Nếu câu tiếp theo đánh số "2. Lập trình..." bị dính liền ngay sau dấu chấm kết thúc câu trước (VD: "thông tin.2. Lập trình")
-    .replace(/([.?!])\s*(?=\d{1,2}\.\s+[A-ZÀÁẠẢÃÂẦẤẬẨẪĂẰẮẶẲẴÈÉẸẺẼÊỀẾỆỂỄÌÍỊỈĨÒÓỌỎÕÔỒỐỘỔỖƠỜỚỢỞỠÙÚỤỦŨƯỪỨỰỬỮỲÝỴỶỸĐ])/g, '$1\n')
+    .replace(/([^\n])\s*(?=(?:Câu|Bài)\s*\d+\s*(?:\([^)]*\)\s*)?[.:\-–)])/gi, '$1\n')
+    // Nếu câu tiếp theo đánh số "2. Lập trình..." hoặc "2) Lập trình..." bị dính liền ngay sau dấu chấm kết thúc câu trước
+    .replace(
+      /([.?!])\s*(?=\d{1,2}[.)]\s+[A-ZÀÁẠẢÃÂẦẤẬẨẪĂẰẮẶẲẴÈÉẸẺẼÊỀẾỆỂỄÌÍỊỈĨÒÓỌỎÕÔỒỐỘỔỖƠỜỚỢỞỠÙÚỤỦŨƯỪỨỰỬỮỲÝỴỶỸĐ])/g,
+      '$1\n'
+    )
     .trim();
 }
 
@@ -152,14 +203,19 @@ function cleanRawText(raw: string): string {
  */
 export function normalizeInlineOptionsInBlock(content: string): string {
   return content
-    // 1. Tách trường hợp a) b) c) d) hoặc A) B) C) D) bị dính sát sau dấu ? ) . hoặc chữ thường (VD: "(Chọn nhiều đáp án)a) Giáo dục" hoặc "kỹ thuậtc) Giao thông")
+    // 0. Đảm bảo có ít nhất 1 khoảng trắng sau A., B., C., D. khi viết sát (VD: "A.Chọn" -> "A. Chọn")
     .replace(
-      /([?.)!]|[^\s\nA-Za-z0-9(*_~]|[a-zàáạảãâầấậẩẫăằắặẳẵèéẹẻẽêềếệểễìíịỉĩòóọỏõôồốộổỗơờớợởỡùúụủũưừứựửữỳýỵỷỹđ])([*_~]*[A-Da-d]\)\s+(?=[A-ZÀÁẠẢÃÂẦẤẬẨẪĂẰẮẶẲẴÈÉẸẺẼÊỀẾỆỂỄÌÍỊỈĨÒÓỌỎÕÔỒỐỘỔỖƠỜỚỢỞỠÙÚỤỦŨƯỪỨỰỬỮỲÝỴỶỸĐ0-9"']))/g,
+      /(^|\n|\s|[^\sA-Za-z0-9])([*_~]*[A-D][.)])([A-ZÀÁẠẢÃÂẦẤẬẨẪĂẰẮẶẲẴÈÉẸẺẼÊỀẾỆỂỄÌÍỊỈĨÒÓỌỎÕÔỒỐỘỔỖƠỜỚỢỞỠÙÚỤỦŨƯỪỨỰỬỮỲÝỴỶỸĐ"“])/g,
+      '$1$2 $3'
+    )
+    // 1. Tách trường hợp a) b) c) d) hoặc A) B) C) D) bị dính sát sau dấu ? ) . hoặc chữ thường
+    .replace(
+      /([?.)!]|[^\s\nA-Za-z0-9(*_~]|[a-zàáạảãâầấậẩẫăằắặẳẵèéẹẻẽêềếệểễìíịỉĩòóọỏõôồốộổỗơờớợởỡùúụủũưừứựửữỳýỵỷỹđ])([*_~]*[A-Da-d]\)\s+(?=[A-ZÀÁẠẢÃÂẦẤẬẨẪĂẰẮẶẲẴÈÉẸẺẼÊỀẾỆỂỄÌÍỊỈĨÒÓỌỎÕÔỒỐỘỔỖƠỜỚỢỞỠÙÚỤỦŨƯỪỨỰỬỮỲÝỴỶỸĐ0-9"“']))/g,
       '$1\n$2'
     )
-    // 2. Tách trường hợp A. B. C. D. bị dính sát sau dấu ? ) .
+    // 2. Tách trường hợp A. B. C. D. bị dính sát sau dấu ? ) . HOẶC dính sát sau chữ thường / chữ số / dấu ngoặc kép / cụm viết tắt in hoa (VD: "Chọn DeleteC. Chọn Format CellsD. Chọn Sort Z-A")
     .replace(
-      /([?.)!])([*_~]*[A-D][.:]\s+(?=[A-ZÀÁẠẢÃÂẦẤẬẨẪĂẰẮẶẲẴÈÉẸẺẼÊỀẾỆỂỄÌÍỊỈĨÒÓỌỎÕÔỒỐỘỔỖƠỜỚỢỞỠÙÚỤỦŨƯỪỨỰỬỮỲÝỴỶỸĐ0-9"']))/g,
+      /([?.)!"”’]|(?<![A-Z])[a-zàáạảãâầấậẩẫăằắặẳẵèéẹẻẽêềếệểễìíịỉĩòóọỏõôồốộổỗơờớợởỡùúụủũưừứựửữỳýỵỷỹđ0-9]|[A-Z]{2,})([*_~]*[A-D][.:]\s+(?=[A-ZÀÁẠẢÃÂẦẤẬẨẪĂẰẮẶẲẴÈÉẸẺẼÊỀẾỆỂỄÌÍỊỈĨÒÓỌỎÕÔỒỐỘỔỖƠỜỚỢỞỠÙÚỤỦŨƯỪỨỰỬỮỲÝỴỶỸĐ0-9"“'(=]))/g,
       '$1\n$2'
     )
     // 3. Ngắt dòng trước A., B., C., D. hoặc a), b), c), d) khi đứng sau khoảng trắng (tránh cắt nhầm sau từ "Đáp án:")
@@ -167,7 +223,7 @@ export function normalizeInlineOptionsInBlock(content: string): string {
       /(?<!(?:đáp\s*án|đ\/a|key)\s*[:.\-–=]?\s*)(?:\s{2,}|\s+(?=[*_~]*[A-Da-d][.:)]\s+))([*_~]*[A-Da-d][.:)]\s+)/gi,
       (match, optPrefix, offset, fullStr) => {
         const before = fullStr.slice(Math.max(0, offset - 18), offset);
-        if (/(?:đáp\s*án|đ\/a|key|hình|phần|mục|bảng)\s*[:.\-–=]?\s*$/i.test(before)) {
+        if (/(?:đáp\s*án|đ\/a|key|hình|phần|mục|bảng|cột|ô|hàng)\s*[:.\-–=]?\s*$/i.test(before)) {
           return match;
         }
         // Chỉ tự động xuống dòng cho A. B. C. D. (in hoa) hoặc a) b) c) d) (có ngoặc đơn)
@@ -183,14 +239,14 @@ export function normalizeInlineOptionsInBlock(content: string): string {
 }
 
 /**
- * Cắt bỏ các tiêu đề Phần (PHẦN II..., PHẦN III..., BẢNG ĐÁP ÁN..., --- HẾT ---) bị dính vào cuối phương án hoặc câu hỏi trước
+ * Cắt bỏ các tiêu đề Phần (PHẦN II..., II.PHẦN..., III.PHẦN THỰC HÀNH..., BẢNG ĐÁP ÁN..., dãy đáp án "D D D C A...", --- HẾT ---) bị dính vào cuối phương án hoặc câu hỏi trước
  */
 function stripTrailingSectionHeaders(text: string): {
   cleanedText: string;
   detectedNextSectionTrueFalse: boolean;
 } {
   const sectionRegex =
-    /(?:\n|\s{2,}|\.\s+)(?:(?:PHẦN|Phần)\s*(?:I|II|III|IV|1|2|3|4|A|B|C)\b[\s\S]*|(?:I|II|III|IV)\.\s*(?:TRẮC\s*NGHIỆM|TỰ\s*LUẬN|THỰC\s*HÀNH)[\s\S]*|(?:BẢNG\s*ĐÁP\s*ÁN|HƯỚNG\s*DẪN\s*CHẤM|---\s*HẾT\s*---)[\s\S]*)$/;
+    /(?:\n|\s{2,}|\.\s+|\s+)(?:(?:PHẦN|Phần)\s*(?:I|II|III|IV|1|2|3|4|A|B|C)\b[\s\S]*|(?:I|II|III|IV)\.\s*(?:PHẦN|TRẮC\s*NGHIỆM|TỰ\s*LUẬN|THỰC\s*HÀNH)[\s\S]*|(?:BẢNG\s*ĐÁP\s*ÁN|HƯỚNG\s*DẪN\s*CHẤM|---\s*HẾT\s*---)[\s\S]*|(?:[A-D]\s+){4,}[A-D](?:\s+[\s\S]*)?)$/;
   const match = text.match(sectionRegex);
   if (!match || match.index === undefined) {
     return { cleanedText: text.trim(), detectedNextSectionTrueFalse: false };
@@ -201,6 +257,138 @@ function stripTrailingSectionHeaders(text: string): {
     cleanedText: text.substring(0, match.index).trim(),
     detectedNextSectionTrueFalse: isNextTF,
   };
+}
+
+/**
+ * Bóc tách chuyên biệt Phần Đúng/Sai dạng bảng hoặc danh sách phát biểu đánh số:
+ * VD: "II. PHẦN TRẮC NGHIỆM ĐÚNG/SAI: TT Phát biểu Đúng/Sai (Đ/S) 1) ... 2) ... 16) ... Đúng (Đ): 3, 5, 6... Sai (S): 1, 2, 4..."
+ * Tự động gom 4 phát biểu / 1 câu hỏi Đúng/Sai chuẩn (a, b, c, d) để tương thích 100% Web App, In ấn & 16 Game!
+ */
+function parseNumberedTrueFalseStatementsSection(
+  sectionText: string,
+  options?: DocumentParseOptions
+): Question[] {
+  // Bỏ phần III. PHẦN THỰC HÀNH / TỰ LUẬN nếu bị dính ở cuối
+  let cleanSection = sectionText
+    .replace(
+      /(?:^|\n|\s)(?:(?:III|IV)\.\s*(?:PHẦN|TỰ\s*LUẬN|THỰC\s*HÀNH)|PHẦN\s*(?:III|IV|3|4)\b[\s\S]{0,40}(?:TỰ\s*LUẬN|THỰC\s*HÀNH))[\s\S]*$/i,
+      ''
+    )
+    .trim();
+
+  // 1. Trích xuất đáp án dạng "Đúng (Đ): 3, 5, 6, 8, 11, 12, 13, 16." và "Sai (S): 1, 2, 4, 7, 9, 10, 14, 15."
+  const trueNumbers = new Set<number>();
+  const falseNumbers = new Set<number>();
+  const explanationByNum = new Map<number, string>();
+
+  const trueKeyMatch = cleanSection.match(
+    /(?:đáp\s*án\s*)?đúng\s*(?:\(\s*đ\s*\))?\s*[:.\-–]\s*([0-9,\s;]+)(?=\.|\s*sai|\n|$)/i
+  );
+  if (trueKeyMatch) {
+    (trueKeyMatch[1].match(/\d+/g) || []).forEach((n) => trueNumbers.add(parseInt(n, 10)));
+  }
+
+  const falseKeyMatch = cleanSection.match(
+    /sai\s*(?:\(\s*s\s*\))?\s*[:.\-–]\s*([0-9,\s;]+)(?=\.|\s*\(|\n|$)/i
+  );
+  if (falseKeyMatch) {
+    (falseKeyMatch[1].match(/\d+/g) || []).forEach((n) => falseNumbers.add(parseInt(n, 10)));
+  }
+
+  // Trích xuất giải thích riêng từng câu nếu có: "(Giải thích C.10 Sai vì ...; C.15 Sai vì ...)"
+  const explainGroupMatch = cleanSection.match(/\(?\s*giải\s*thích\s*[:.\-–]?\s*([^)]+)\)?/i);
+  if (explainGroupMatch) {
+    const parts = explainGroupMatch[1].split(/[;\n]+/);
+    for (const part of parts) {
+      const m = part.match(/(?:câu|c\.?)\s*(\d+)\s*([\s\S]+)/i);
+      if (m) {
+        explanationByNum.set(parseInt(m[1], 10), `Câu ${m[1]} ${m[2].trim()}`);
+      }
+    }
+  }
+
+  // Cắt bỏ dòng đáp án & giải thích ở cuối trước khi tách danh sách phát biểu
+  cleanSection = cleanSection
+    .replace(/(?:^|\n|\s)(?:đáp\s*án\s*)?đúng\s*(?:\(\s*đ\s*\))?\s*[:.\-–]\s*[0-9,\s;]+[\s\S]*$/i, '')
+    .replace(/^(?:(?:II|2)\.\s*)?(?:PHẦN\s*(?:II|2)?\s*)?(?:TRẮC\s*NGHIỆM\s*)?ĐÚNG\s*[-–/]\s*SAI\s*[:.]?\s*/i, '')
+    .replace(/(?:TT|STT)\s+Phát\s*biểu\s+Đúng\s*\/\s*Sai\s*(?:\(Đ\/S\))?\s*/gi, '')
+    .trim();
+
+  // Đảm bảo mỗi phát biểu đánh số "1) ...", "2) ...", "1. ...", hoặc dạng cột bảng "1   Tải bài hát..." đều xuống dòng rõ ràng
+  const normalizedStatements = cleanSection
+    .replace(/(?:^|\s)(?=\d{1,2}\)\s+)/g, '\n')
+    .replace(/([.?!])\s+(?=\d{1,2}\.\s+[A-ZÀ-Ỹ])/g, '$1\n')
+    .trim();
+
+  const itemRegex =
+    /(?:^|\n)\s*(\d{1,2})(?:\s*[.)]\s+|\s{2,})([\s\S]*?)(?=(?:\n\s*\d{1,2}(?:\s*[.)]\s+|\s{2,}))|$)/g;
+  const statements: { num: number; text: string; isTrue: boolean; note?: string }[] = [];
+
+  let m: RegExpExecArray | null;
+  while ((m = itemRegex.exec(normalizedStatements)) !== null) {
+    const num = parseInt(m[1], 10);
+    let text = m[2].replace(/\s+/g, ' ').trim();
+    if (text.length < 8) continue;
+
+    // Kiểm tra xem phát biểu có ghi sẵn Đ/S ở cuối hàng bảng không
+    let isTrue: boolean | null = null;
+    const inlineEndTF = text.match(/(?:\s{2,}|\s+[(\[])(đúng|sai|đ|s)[)\]]*\.?$/i);
+    if (inlineEndTF && inlineEndTF.index !== undefined) {
+      const tok = inlineEndTF[1].toLowerCase();
+      isTrue = tok === 'đúng' || tok === 'đ';
+      text = text.substring(0, inlineEndTF.index).trim();
+    } else if (trueNumbers.has(num)) {
+      isTrue = true;
+    } else if (falseNumbers.has(num)) {
+      isTrue = false;
+    } else {
+      isTrue = inferStatementTrueFalse(text);
+    }
+
+    statements.push({
+      num,
+      text,
+      isTrue,
+      note: explanationByNum.get(num),
+    });
+  }
+
+  if (statements.length < 2) {
+    return [];
+  }
+
+  // Gom từng nhóm 4 phát biểu thành 1 câu hỏi Đúng/Sai chuẩn (a, b, c, d)
+  const groupedQuestions: Question[] = [];
+  for (let i = 0; i < statements.length; i += 4) {
+    const chunk = statements.slice(i, i + 4);
+    const startNum = chunk[0].num;
+    const endNum = chunk[chunk.length - 1].num;
+    const tfOptions = chunk.map((s) => s.text);
+    const tfAnswers = chunk.map((s) => s.isTrue);
+    const summaryKey = chunk
+      .map((s, idx) => `${String.fromCharCode(97 + idx)}) ${s.isTrue ? 'Đúng' : 'Sai'}`)
+      .join('; ');
+    const notes = chunk
+      .map((s) => s.note)
+      .filter((n): n is string => Boolean(n))
+      .join('. ');
+
+    groupedQuestions.push({
+      id: `q-doc-tf-grp-${Date.now()}-${startNum}-${Math.random().toString(36).slice(2, 6)}`,
+      type: 'true_false',
+      subType: 'true_false',
+      question: `Xác định tính Đúng / Sai của các phát biểu sau (Phát biểu ${startNum} – ${endNum}):`,
+      options: tfOptions,
+      trueFalseAnswers: tfAnswers,
+      correctAnswer: tfAnswers.findIndex((v) => v) >= 0 ? tfAnswers.findIndex((v) => v) : 0,
+      explanation: `Đáp án Đúng/Sai: ${summaryKey}.${notes ? ` (${notes})` : ''}`,
+      difficulty: 'trung_binh',
+      hint: 'Hãy xét tính Đúng hoặc Sai của từng phát biểu theo kiến thức SGK Tin học Kết Nối Tri Thức.',
+      topic: options?.defaultTopic || 'Chủ đề trích xuất từ đề thi',
+    });
+  }
+
+  return groupedQuestions;
 }
 
 /**
@@ -250,19 +438,60 @@ export function parseQuestionsFromRawText(
   const tfAnswerKeyMap = extractTrueFalseAnswerKeyMap(cleaned);
   const warnings: string[] = [];
 
-  // Cắt bỏ phần BẢNG ĐÁP ÁN ở cuối văn bản trước khi tách khối câu hỏi để không nhận nhầm đáp án thành câu hỏi
-  const bodyWithoutAnswerTable = cleaned.replace(
-    /\n\s*(?:bảng\s*đáp\s*án|đáp\s*án\s*tham\s*khảo|hướng\s*dẫn\s*chấm)[\s\S]*$/i,
-    ''
-  );
+  // Cắt bỏ phần III. PHẦN THỰC HÀNH / TỰ LUẬN và BẢNG ĐÁP ÁN ở cuối văn bản trước khi tách khối câu hỏi
+  let mainText = cleaned
+    .replace(
+      /(?:^|\n)\s*(?:(?:III|IV)\.\s*(?:PHẦN|TỰ\s*LUẬN|THỰC\s*HÀNH)|PHẦN\s*(?:III|IV|3|4)\b[\s\S]{0,40}(?:TỰ\s*LUẬN|THỰC\s*HÀNH))[\s\S]*$/i,
+      ''
+    )
+    .replace(
+      /\n\s*(?:bảng\s*đáp\s*án|đáp\s*án\s*tham\s*khảo|hướng\s*dẫn\s*chấm)[\s\S]*$/i,
+      ''
+    );
 
-  // Tìm các vị trí bắt đầu câu hỏi: "Câu 1:", "Câu 1.", "Câu 1 (0.25đ):", "Bài 1:", hoặc số thứ tự "1." đứng đầu dòng
+  // Kiểm tra xem tài liệu có Phần Đúng/Sai dạng bảng hoặc danh sách phát biểu (1) ... 2) ... 16)) riêng biệt không
+  let standaloneTFQuestions: Question[] = [];
+  const tfSectionHeaderMatch = mainText.match(
+    /(?:^|\n)\s*(?:(?:II|III|2|3)\.\s*)?(?:PHẦN\s*(?:II|III|2|3|B)?\s*[:.\-–]?\s*)?(?:TRẮC\s*NGHIỆM\s*)?ĐÚNG\s*[-–/]\s*SAI[^\n]*/i
+  );
+  if (tfSectionHeaderMatch && tfSectionHeaderMatch.index !== undefined) {
+    const tfSectionBody = mainText.substring(tfSectionHeaderMatch.index);
+    const hasLetterSubOptions = /(?:^|\n|\s{2,})[a-d]\)\s+/m.test(tfSectionBody);
+    const hasNumberedStatements =
+      /(?:^|\n|\s)\d{1,2}\)\s+/.test(tfSectionBody) ||
+      /(?:TT|STT)\s+Phát\s*biểu/i.test(tfSectionBody) ||
+      /(?:^|\n)\s*\d{1,2}(?:[.)]\s+|\s{2,})[A-ZÀ-Ỹ]/m.test(tfSectionBody);
+
+    if (!hasLetterSubOptions && hasNumberedStatements) {
+      standaloneTFQuestions = parseNumberedTrueFalseStatementsSection(tfSectionBody, options);
+      if (standaloneTFQuestions.length > 0) {
+        // Cắt phần Đúng/Sai đã bóc tách riêng ra khỏi phần Trắc nghiệm để xử lý độc lập, sạch sẽ 100%
+        mainText = mainText.substring(0, tfSectionHeaderMatch.index).trim();
+      }
+    }
+  }
+
+  // Xóa các dòng chỉ chứa dãy đáp án ngang (VD: "D D D C A C A B B A B B C A B") hoặc hàng số (1 2 3 ... 15) khỏi phần câu hỏi
+  const bodyWithoutAnswerTable = mainText
+    .split('\n')
+    .filter((line) => {
+      const t = line.trim();
+      if (!t) return true;
+      const tokens = t.replace(/^(?:đáp\s*án|câu)\s*[:.\-–]?\s*/i, '').trim().split(/[\s,;|]+/).filter(Boolean);
+      if (tokens.length >= 4 && tokens.every((tok) => /^[A-D]$/i.test(tok))) return false;
+      if (tokens.length >= 4 && tokens.every((tok) => /^\d{1,3}$/.test(tok))) return false;
+      return true;
+    })
+    .join('\n');
+
+  // Tìm các vị trí bắt đầu câu hỏi: "Câu 1:", "Câu 1.", "Câu 1)", "Bài 1:", hoặc số thứ tự "1.", "1)" đứng đầu dòng
   const questionSplitRegex =
-    /(?:^|\n)(?=(?:câu|bài)\s*\d+(?:\s*\([^)]*\))?[\s.:\-–]|\b\d+[\s.:\-–]\s+(?:[A-ZÀ-Ỹ]|[a-zà-ỹ]|\())/i;
+    /(?:^|\n)(?=(?:câu|bài)\s*\d+(?:\s*\([^)]*\))?[\s.:\-–)]|\b\d{1,3}[.:\-–)]\s+(?:[A-ZÀ-Ỹ]|[a-zà-ỹ]|\())/i;
   const rawBlocks = bodyWithoutAnswerTable.split(questionSplitRegex);
 
   const parsedQuestions: Question[] = [];
   let inTrueFalseSection = false;
+  let mcSequentialIndex = 0;
 
   for (let bIndex = 0; bIndex < rawBlocks.length; bIndex++) {
     const block = rawBlocks[bIndex].trim();
@@ -273,8 +502,8 @@ export function parseQuestionsFromRawText(
       inTrueFalseSection = true;
     }
 
-    // Kiểm tra xem block có chứa số câu hỏi không (hỗ trợ cả "Câu 1 (0,25 điểm):")
-    const headerMatch = block.match(/^(?:câu|bài)?\s*(\d+)(?:\s*\([^)]*\))?[\s.:\-–]*\s*([\s\S]+)$/i);
+    // Kiểm tra xem block có chứa số câu hỏi không (hỗ trợ cả "Câu 1 (0,25 điểm):", "1.", "1)")
+    const headerMatch = block.match(/^(?:câu|bài)?\s*(\d+)(?:\s*\([^)]*\))?[\s.:\-–)]*\s*([\s\S]+)$/i);
     if (!headerMatch) {
       continue;
     }
@@ -603,6 +832,7 @@ export function parseQuestionsFromRawText(
       });
     } else {
       // Câu hỏi Trắc nghiệm 4 lựa chọn (A, B, C, D)
+      mcSequentialIndex += 1;
       while (extractedOptions.length < 4) {
         extractedOptions.push(`Phương án ${String.fromCharCode(65 + extractedOptions.length)}`);
       }
@@ -614,6 +844,10 @@ export function parseQuestionsFromRawText(
         correctIndex = markedCorrectLetter.charCodeAt(0) - 65;
       } else if (singleLetterAns) {
         correctIndex = singleLetterAns.charCodeAt(0) - 65;
+      } else if (answerKeyMap.has(questionNumber) && questionNumber === mcSequentialIndex) {
+        correctIndex = answerKeyMap.get(questionNumber)!;
+      } else if (answerKeyMap.has(mcSequentialIndex)) {
+        correctIndex = answerKeyMap.get(mcSequentialIndex)!;
       } else if (answerKeyMap.has(questionNumber)) {
         correctIndex = answerKeyMap.get(questionNumber)!;
       }
@@ -640,6 +874,11 @@ export function parseQuestionsFromRawText(
     if (nextBlockIsTF) {
       inTrueFalseSection = true;
     }
+  }
+
+  // Ghép thêm các câu hỏi Đúng/Sai đã bóc tách riêng từ Phần II (dạng bảng / danh sách phát biểu 1) ... 16))
+  if (standaloneTFQuestions.length > 0) {
+    parsedQuestions.push(...standaloneTFQuestions);
   }
 
   // Lọc theo dạng câu hỏi nếu người dùng chọn riêng 'true_false', 'multiple_select' hoặc 'multiple_choice'

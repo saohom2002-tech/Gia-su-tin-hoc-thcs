@@ -9,7 +9,7 @@ if %errorlevel% neq 0 (
     exit /b %errorlevel%
 )
 git add .
-git commit -m "fix: an hoan toan nut Nhac nen khi in PDF va lam sach ky hieu nhap tren de kiem tra"
+git commit -m "feat: nang cap boc tach file Word/PDF giu auto-numbering, bang Word, tach phuong an dinh lien va Phan Dung/Sai 1)..16)"
 git push origin main
 echo.
 echo ========================================================
