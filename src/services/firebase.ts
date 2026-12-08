@@ -1078,8 +1078,9 @@ export function subscribeToCustomExams(
 
         Object.keys(data).forEach((key) => {
           const norm = normalizeRemoteExam(data[key], key);
-          // Tuyệt đối không hiển thị nếu đề đã bị xóa hoặc đã chuyển vào thùng rác
-          if (allDeleted.has(key) || allDeleted.has(norm.id) || norm.isTrashed) {
+          // Chỉ bỏ qua các đề đã xóa vĩnh viễn; GIỮ LẠI các đề trong Thùng rác lưu trữ (isTrashed: true)
+          // để Admin nhìn thấy và phục hồi trong tab "Thùng rác lưu trữ" (học sinh ngoài web đã tự lọc !e.isTrashed)
+          if (allDeleted.has(key) || allDeleted.has(norm.id)) {
             return;
           }
           remoteMap.set(norm.id, norm);
@@ -1229,6 +1230,137 @@ export async function deleteCustomExamFromFirebase(examId: string): Promise<bool
     console.error('Lỗi xóa đề thi khỏi Firebase:', error);
     return true;
   }
+}
+
+/**
+ * Khôi phục các đề thi chuẩn SGK mặc định (như Ôn tập Giữa kỳ 1 Khối 6, 7, 8, 9)
+ * và kiểm tra khôi phục ngược từ bản sao lưu game_bank trên Firebase nếu lỡ bị xóa nhầm
+ */
+export async function restoreDeletedDefaultAndBackupExams(
+  existingExams: CustomExam[]
+): Promise<{ restoredCount: number; restoredExams: CustomExam[] }> {
+  const existingActiveIds = new Set(
+    existingExams.filter((e) => !e.isTrashed).map((e) => e.id)
+  );
+  const existingAllIds = new Set(existingExams.map((e) => e.id));
+  const restoredExams: CustomExam[] = [];
+
+  // 1. Khôi phục các đề chuẩn SGK mặc định (DEFAULT_CUSTOM_EXAMS) bị thiếu hoặc bị chặn trong admin_deleted_exam_ids
+  for (const defExam of DEFAULT_CUSTOM_EXAMS) {
+    if (!existingActiveIds.has(defExam.id)) {
+      try {
+        unmarkExamIdDeleted(defExam.id);
+        await remove(ref(db, `admin_deleted_exam_ids/${defExam.id}`));
+      } catch {}
+
+      const cleanRestored: CustomExam = {
+        ...defExam,
+        isTrashed: false,
+        trashedAt: undefined,
+        isPublished: true,
+        updatedAt: Date.now(),
+      };
+      await saveCustomExamToFirebase(cleanRestored);
+      restoredExams.push(cleanRestored);
+      existingActiveIds.add(cleanRestored.id);
+      existingAllIds.add(cleanRestored.id);
+    }
+  }
+
+  // 2. Quét bản sao lưu trên game_bank (custom_sets + custom_questions) để cứu các đề tự tạo lỡ xóa nhầm
+  try {
+    const [setsSnap, qsSnap] = await Promise.all([
+      get(ref(db, 'game_bank/custom_sets')),
+      get(ref(db, 'game_bank/custom_questions')),
+    ]);
+    if (setsSnap.exists() && qsSnap.exists()) {
+      const setsObj = setsSnap.val() || {};
+      const qsObj = qsSnap.val() || {};
+      const qById = new Map<string, any>();
+      Object.values(qsObj).forEach((q: any) => {
+        if (q && q.Id) qById.set(String(q.Id), q);
+      });
+
+      for (const [setKey, rawSet] of Object.entries<any>(setsObj)) {
+        if (!rawSet || setKey.startsWith('topic_') || String(rawSet.id || '').startsWith('set_topic_')) {
+          continue;
+        }
+        const examId = String(rawSet.id || setKey).replace(/^set_exam_/, '');
+        if (!examId || existingAllIds.has(examId)) continue;
+
+        const qIds: string[] = Array.isArray(rawSet.questionIds) ? rawSet.questionIds : [];
+        const matchedGameQs = qIds.length
+          ? qIds.map((id) => qById.get(String(id))).filter(Boolean)
+          : Object.values(qsObj).filter((q: any) => q && q.examId === examId);
+
+        if (matchedGameQs.length === 0) continue;
+
+        const letters = ['A', 'B', 'C', 'D', 'E', 'F'];
+        const rebuiltQuestions: Question[] = matchedGameQs.map((gq: any, idx: number) => {
+          const optsObj = gq.Options || {};
+          const opts = letters
+            .map((l) => optsObj[l] || optsObj[l.toLowerCase()])
+            .filter((v) => typeof v === 'string' && v.trim().length > 0);
+          const ansChar = String(gq.CorrectAnswer || 'A').trim().toUpperCase().charAt(0);
+          const ansIdx = Math.max(0, letters.indexOf(ansChar));
+          return {
+            id: String(gq.Id || `q-restored-${Date.now()}-${idx + 1}`),
+            type: gq.Type === 'TF' ? 'true_false' : 'multiple_choice',
+            question: String(gq.Question || ''),
+            options: opts.length >= 2 ? opts : ['Phương án A', 'Phương án B', 'Phương án C', 'Phương án D'],
+            correctAnswer: ansIdx < opts.length ? ansIdx : 0,
+            explanation: String(gq.Explain || 'Khôi phục từ bản sao lưu đám mây.'),
+            difficulty: gq.Level === 'Nhận biết' ? 'de' : gq.Level === 'Vận dụng' ? 'kho' : 'trung_binh',
+            topic: String(gq.Topic || rawSet.name || 'Tin học'),
+          };
+        });
+
+        const parsedGrade = parseInt(String(rawSet.grade || '7'), 10);
+        const gNum = ([3, 4, 5, 6, 7, 8, 9].includes(parsedGrade) ? parsedGrade : 7) as
+          | 3
+          | 4
+          | 5
+          | 6
+          | 7
+          | 8
+          | 9;
+        const cleanTitle = String(rawSet.name || 'Đề khôi phục')
+          .replace(/^Đề:\s*/i, '')
+          .replace(/\s*\(Khối\s*\d+\s*·\s*\d+\s*câu\)/gi, '')
+          .trim();
+
+        const rebuiltExam: CustomExam = {
+          id: examId,
+          title: cleanTitle,
+          description: String(rawSet.desc || 'Khôi phục từ bản sao lưu đám mây Firebase.'),
+          subject: gNum <= 5 ? 'Tin học Tiểu học' : 'Tin học THCS',
+          grade: `Khối ${gNum}`,
+          gradeNumber: gNum,
+          category: /thi\s*thử|kiểm\s*tra/i.test(cleanTitle) ? 'exam' : 'practice',
+          durationMinutes: rebuiltQuestions.length <= 20 ? 30 : 45,
+          questions: rebuiltQuestions,
+          createdAt: Date.now(),
+          updatedAt: Date.now(),
+          authorEmail: ADMIN_EMAIL,
+          authorName: 'GV: Ms. Trúc Tin Học',
+          isPublished: true,
+          isTrashed: false,
+        };
+
+        try {
+          unmarkExamIdDeleted(examId);
+          await remove(ref(db, `admin_deleted_exam_ids/${examId}`));
+        } catch {}
+        await saveCustomExamToFirebase(rebuiltExam);
+        restoredExams.push(rebuiltExam);
+        existingAllIds.add(examId);
+      }
+    }
+  } catch (err) {
+    console.warn('Lỗi quét bản sao lưu game_bank:', err);
+  }
+
+  return { restoredCount: restoredExams.length, restoredExams };
 }
 
 /**

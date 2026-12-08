@@ -10,6 +10,7 @@ import {
   deleteCustomExamFromFirebase,
   moveCustomExamToTrash,
   restoreCustomExamFromTrash,
+  restoreDeletedDefaultAndBackupExams,
   syncAllExamsAndTopicsToGameBank,
   ADMIN_EMAIL,
   isAuthorizedAdmin,
@@ -1628,7 +1629,7 @@ Yêu cầu chất lượng:
                     </div>
                   </div>
 
-                  <div className="flex items-center gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
                     {trashedExams.length > 0 && (
                       <button
                         type="button"
@@ -1639,6 +1640,37 @@ Yêu cầu chất lượng:
                         <span>Phục hồi tất cả ({trashedExams.length} đề)</span>
                       </button>
                     )}
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        sound.playClick();
+                        const res = await restoreDeletedDefaultAndBackupExams(customExams);
+                        if (res.restoredCount > 0) {
+                          sound.playCorrect();
+                          setCustomExams((prev) => {
+                            const map = new Map<string, CustomExam>();
+                            prev.forEach((e) => map.set(e.id, e));
+                            res.restoredExams.forEach((e) => map.set(e.id, e));
+                            return Array.from(map.values()).sort(
+                              (a, b) => (b.updatedAt || 0) - (a.updatedAt || 0)
+                            );
+                          });
+                          setCategoryFilter('all');
+                          flashMessage(
+                            `♻️ Đã khôi phục thành công ${res.restoredCount} bộ đề (bao gồm các đề Ôn tập Giữa kỳ 1 & bản sao lưu đám mây)!`
+                          );
+                        } else {
+                          flashMessage(
+                            '✅ Tất cả các bộ đề chuẩn SGK và bản sao lưu trên đám mây đều đã có đủ trong danh sách!'
+                          );
+                        }
+                      }}
+                      className="px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-extrabold flex items-center gap-1.5 shadow-sm cursor-pointer transition-transform active:scale-95"
+                      title="Khôi phục lại các bộ đề chuẩn SGK (như Ôn tập Giữa kỳ 1 Khối 6, 7, 8, 9) và quét bản sao lưu trên đám mây Firebase"
+                    >
+                      <Sparkles className="w-3.5 h-3.5 text-amber-300" />
+                      <span>Khôi phục đề Giữa kỳ & Bản sao lưu</span>
+                    </button>
                     <button
                       type="button"
                       onClick={() => {

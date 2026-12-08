@@ -610,8 +610,11 @@ export default function App() {
 
   const handleDeleteCustomExam = async (examId: string) => {
     sound.playClick();
-    setCustomExams((prev) => prev.filter((ex) => ex.id !== examId));
-    await deleteCustomExamFromFirebase(examId);
+    const target = customExams.find((ex) => ex.id === examId);
+    if (!target) return;
+    // Chuyển vào Thùng rác lưu trữ an toàn (Soft Delete) thay vì xóa vĩnh viễn để luôn khôi phục lại được
+    const trashed = await moveCustomExamToTrash(target);
+    setCustomExams((prev) => prev.map((ex) => (ex.id === examId ? trashed : ex)));
   };
 
   const handleDuplicateCustomExam = async (exam: CustomExam) => {
