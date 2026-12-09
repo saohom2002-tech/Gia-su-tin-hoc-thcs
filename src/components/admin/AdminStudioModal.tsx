@@ -108,7 +108,7 @@ export const AdminStudioModal: React.FC<AdminStudioModalProps> = ({
 
   // Filters for exam list
   const [searchKeyword, setSearchKeyword] = useState('');
-  const [gradeFilter, setGradeFilter] = useState<'all' | 3 | 4 | 5 | 6 | 7 | 8 | 9>('all');
+  const [gradeFilter, setGradeFilter] = useState<'all' | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9>('all');
   const [categoryFilter, setCategoryFilter] = useState<'all' | 'exam' | 'practice' | 'trash'>('all');
 
   // Modal Create/Edit Exam Info
@@ -116,7 +116,7 @@ export const AdminStudioModal: React.FC<AdminStudioModalProps> = ({
   const [editingExamId, setEditingExamId] = useState<string | null>(null);
   const [examTitle, setExamTitle] = useState('');
   const [examDescription, setExamDescription] = useState('');
-  const [examGradeNumber, setExamGradeNumber] = useState<3 | 4 | 5 | 6 | 7 | 8 | 9>(8);
+  const [examGradeNumber, setExamGradeNumber] = useState<1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9>(8);
   const [examCategory, setExamCategory] = useState<'exam' | 'practice'>('exam');
   const [examDurationMinutes, setExamDurationMinutes] = useState(45);
   const [autoSeedQuestions, setAutoSeedQuestions] = useState(true);
@@ -157,7 +157,7 @@ export const AdminStudioModal: React.FC<AdminStudioModalProps> = ({
   const [tempApiKeyInput, setTempApiKeyInput] = useState('');
 
   // State cho mục Bổ sung Ngân hàng câu hỏi theo Chủ đề / Bài học SGK
-  const [topicBankGrade, setTopicBankGrade] = useState<3 | 4 | 5 | 6 | 7 | 8 | 9>(8);
+  const [topicBankGrade, setTopicBankGrade] = useState<1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9>(8);
   const [topicBankLessonId, setTopicBankLessonId] = useState<string>('tin8-bai-1');
   const [aiCount, setAiCount] = useState(5);
   const [aiDifficulty, setAiDifficulty] = useState<DifficultyLevel>('tong_hop');
@@ -592,7 +592,7 @@ export const AdminStudioModal: React.FC<AdminStudioModalProps> = ({
       id: editingExamId || `exam-admin-${Date.now()}`,
       title: examTitle.trim(),
       description: examDescription.trim(),
-      subject: [3, 4, 5].includes(examGradeNumber) ? 'Tin học Tiểu học' : 'Tin học THCS',
+      subject: [1, 2, 3, 4, 5].includes(examGradeNumber) ? 'Tin học Tiểu học' : 'Tin học THCS',
       grade: `Khối ${examGradeNumber}`,
       gradeNumber: examGradeNumber,
       category: examCategory,
@@ -1382,14 +1382,14 @@ Yêu cầu chất lượng:
                     <select
                       value={topicBankGrade}
                       onChange={(e) => {
-                        const g = Number(e.target.value) as 3 | 4 | 5 | 6 | 7 | 8 | 9;
+                        const g = Number(e.target.value) as 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9;
                         setTopicBankGrade(g);
                         const firstInGrade = CURRICULUM_LESSONS.find((l) => l.gradeNumber === g);
                         if (firstInGrade) setTopicBankLessonId(firstInGrade.id);
                       }}
                       className="w-full px-3 py-2 text-xs font-bold rounded-xl bg-slate-800 border border-indigo-400/40 text-white focus:outline-hidden"
                     >
-                      {([3, 4, 5, 6, 7, 8, 9] as const).map((g) => (
+                      {([1, 2, 3, 4, 5, 6, 7, 8, 9] as const).map((g) => (
                         <option key={g} value={g}>
                           Khối {g} ({g <= 5 ? 'Tiểu học' : 'THCS'})
                         </option>
@@ -1431,7 +1431,7 @@ Yêu cầu chất lượng:
                             description: `Ngân hàng câu hỏi chuẩn SGK của bài "${lesson.title}" (${lesson.subject} - Khối ${lesson.gradeNumber}). Mọi câu hỏi thêm/sửa tại đây sẽ tự động cập nhật vào bài học ngoài trang chủ.`,
                             subject: lesson.subject,
                             grade: `Khối ${lesson.gradeNumber}`,
-                            gradeNumber: (lesson.gradeNumber || 8) as 3 | 4 | 5 | 6 | 7 | 8 | 9,
+                            gradeNumber: (lesson.gradeNumber || 8) as 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9,
                             category: 'practice',
                             durationMinutes: 30,
                             questions: currentBuiltIn.map((q, i) => ({
@@ -1498,7 +1498,7 @@ Yêu cầu chất lượng:
                   >
                     Tất cả khối ({(categoryFilter === 'trash' ? trashedExams : activeExams).length})
                   </button>
-                  {([3, 4, 5, 6, 7, 8, 9] as const).map((g) => {
+                  {([1, 2, 3, 4, 5, 6, 7, 8, 9] as const).map((g) => {
                     const baseList = categoryFilter === 'trash' ? trashedExams : activeExams;
                     const countInGrade = baseList.filter((e) => Number(e.gradeNumber) === g).length;
                     return (
@@ -2829,10 +2829,12 @@ Yêu cầu chất lượng:
                   <select
                     value={examGradeNumber}
                     onChange={(e) =>
-                      setExamGradeNumber(Number(e.target.value) as 3 | 4 | 5 | 6 | 7 | 8 | 9)
+                      setExamGradeNumber(Number(e.target.value) as 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9)
                     }
                     className="w-full px-3 py-2 text-xs rounded-xl border border-slate-300 focus:outline-hidden"
                   >
+                    <option value={1}>Khối 1 (Tiểu học)</option>
+                    <option value={2}>Khối 2 (Tiểu học)</option>
                     <option value={3}>Khối 3 (Tiểu học)</option>
                     <option value={4}>Khối 4 (Tiểu học)</option>
                     <option value={5}>Khối 5 (Tiểu học)</option>

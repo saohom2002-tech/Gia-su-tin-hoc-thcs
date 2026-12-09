@@ -30,6 +30,14 @@ interface StudentProfileCardProps {
 
 const GRADE_LIST = [
   {
+    grade: 'Khối 1',
+    classes: ['1A1', '1A2', '1A3', '1A4', '1A5', '1A', '1B', '1C', '1/1', '1/2'],
+  },
+  {
+    grade: 'Khối 2',
+    classes: ['2A1', '2A2', '2A3', '2A4', '2A5', '2A', '2B', '2C', '2/1', '2/2'],
+  },
+  {
     grade: 'Khối 3',
     classes: ['3A1', '3A2', '3A3', '3A4', '3A5', '3A', '3B', '3C', '3/1', '3/2'],
   },
@@ -105,7 +113,7 @@ export const StudentProfileCard: React.FC<StudentProfileCardProps> = ({
     sound.playClick();
     setGrade(selectedGrade);
     const gradeNum = parseInt(selectedGrade.replace(/\D/g, ''), 10) || 8;
-    const isPrimary = [3, 4, 5].includes(gradeNum);
+    const isPrimary = [1, 2, 3, 4, 5].includes(gradeNum);
     const genericSchools = ['', 'thcs', 'trường thcs', 'tiểu học', 'trường tiểu học'];
     if (genericSchools.includes(schoolName.trim().toLowerCase())) {
       setSchoolName(isPrimary ? 'Trường Tiểu học' : 'Trường THCS');

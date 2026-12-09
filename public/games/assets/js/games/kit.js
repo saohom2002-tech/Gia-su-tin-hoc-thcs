@@ -144,7 +144,7 @@
                 .replace(/(\s*\(Khối\s*\d+\s*·\s*\d+\s*câu\))|(\s*·\s*\d+\s*câu\)?)|(\s*\(\d+\s*câu\))/gi, "")
                 .replace(/\s*\(Khối\s*\d+\s*·\s*0\s*câu\)/gi, "")
                 .trim();
-              const gradeStr = s.grade || (s.name && s.name.match(/Khối\s*([3-9])/i) ? s.name.match(/Khối\s*([3-9])/i)[1] : "7");
+              const gradeStr = s.grade || (s.name && s.name.match(/Khối\s*([1-9])/i) ? s.name.match(/Khối\s*([1-9])/i)[1] : "7");
               const displayName = n > 0 ? `${cleanTitle} (Khối ${gradeStr} · ${n} câu)` : s.name;
               return `<option value="set:${s.id}">🧩 ${esc(displayName)}${DB.gameCfg(game.id).setId === s.id ? " (được phân bổ)" : ""}</option>`;
             }).join("")}

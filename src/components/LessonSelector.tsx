@@ -37,10 +37,10 @@ import { sound } from '../utils/sound';
 interface LessonSelectorProps {
   selectedLessons: LessonTopic[];
   onToggleLesson: (lesson: LessonTopic) => void;
-  onSelectAllInGrade: (gradeNum: 3 | 4 | 5 | 6 | 7 | 8 | 9) => void;
+  onSelectAllInGrade: (gradeNum: 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9) => void;
   onDeselectAll: () => void;
-  currentGradeFilter: 3 | 4 | 5 | 6 | 7 | 8 | 9;
-  setCurrentGradeFilter: (grade: 3 | 4 | 5 | 6 | 7 | 8 | 9) => void;
+  currentGradeFilter: 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9;
+  setCurrentGradeFilter: (grade: 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9) => void;
   educationLevel: EducationLevel;
   setEducationLevel: (level: EducationLevel) => void;
 
@@ -80,6 +80,20 @@ const ICON_MAP: Record<string, React.ElementType> = {
 };
 
 const GRADE_INFO: Record<number, { title: string; subtitle: string; icon: string; badge: string; color: string }> = {
+  1: {
+    title: 'Khối 1',
+    subtitle: 'Làm quen máy tính & Tin học cơ bản',
+    icon: '🌱',
+    badge: 'Lớp 1',
+    color: 'from-emerald-500 to-teal-500',
+  },
+  2: {
+    title: 'Khối 2',
+    subtitle: 'Tập gõ phím, vẽ & Tư duy logic',
+    icon: '🌼',
+    badge: 'Lớp 2',
+    color: 'from-amber-400 to-orange-500',
+  },
   3: {
     title: 'Khối 3',
     subtitle: '15 bài học SGK Kết Nối Tri Thức',
@@ -161,7 +175,7 @@ export const LessonSelector: React.FC<LessonSelectorProps> = ({
 
   // Grade list according to education level
   const gradeNumbersToDisplay = useMemo(() => {
-    return isTieuHoc ? ([3, 4, 5] as const) : ([6, 7, 8, 9] as const);
+    return isTieuHoc ? ([1, 2, 3, 4, 5] as const) : ([6, 7, 8, 9] as const);
   }, [isTieuHoc]);
 
   // Lessons of current grade
@@ -209,7 +223,7 @@ export const LessonSelector: React.FC<LessonSelectorProps> = ({
       <div className="flex items-center gap-2.5 px-3.5 py-2 rounded-2xl bg-indigo-50/90 border border-indigo-200 text-indigo-950 text-xs sm:text-sm font-semibold">
         <BookCheck className="w-4 h-4 text-indigo-700 shrink-0" />
         <span>
-          Chuẩn chương trình GDPT 2018: <strong>SGK Tin học {isTieuHoc ? 'Tiểu học (Khối 3, 4, 5)' : 'THCS (Khối 6, 7, 8, 9)'} - Bộ sách "Kết Nối Tri Thức Với Cuộc Sống"</strong>
+          Chuẩn chương trình GDPT 2018: <strong>SGK Tin học {isTieuHoc ? 'Tiểu học (Khối 1, 2, 3, 4, 5)' : 'THCS (Khối 6, 7, 8, 9)'} - Bộ sách "Kết Nối Tri Thức Với Cuộc Sống"</strong>
         </span>
       </div>
 
@@ -239,7 +253,7 @@ export const LessonSelector: React.FC<LessonSelectorProps> = ({
                   : 'text-slate-600 hover:text-slate-900'
               }`}
             >
-              Mục lục SGK {isTieuHoc ? 'Tiểu học (3-4-5)' : 'THCS (6-7-8-9)'}
+              Mục lục SGK {isTieuHoc ? 'Tiểu học (1-5)' : 'THCS (6-7-8-9)'}
             </button>
             <button
               type="button"
@@ -267,7 +281,7 @@ export const LessonSelector: React.FC<LessonSelectorProps> = ({
             onClick={() => {
               sound.playClick();
               setEducationLevel('tieu_hoc');
-              if (![3, 4, 5].includes(currentGradeFilter)) {
+              if (![1, 2, 3, 4, 5].includes(currentGradeFilter)) {
                 setCurrentGradeFilter(3);
                 setSelectedSubjectFilter('Tất cả');
               }
@@ -295,7 +309,7 @@ export const LessonSelector: React.FC<LessonSelectorProps> = ({
                     : 'bg-slate-100 text-slate-600'
                 }`}
               >
-                Khối 3 – 5
+                Khối 1 – 5
               </span>
             </div>
 
@@ -376,8 +390,8 @@ export const LessonSelector: React.FC<LessonSelectorProps> = ({
 
       {!isCustomMode ? (
         <div className="space-y-3.5">
-          {/* GRADE TABS SELECTOR (3 Grades for Tiểu học OR 4 Grades for THCS) */}
-          <div className={`grid gap-2.5 ${isTieuHoc ? 'grid-cols-1 sm:grid-cols-3' : 'grid-cols-2 sm:grid-cols-4'}`}>
+          {/* GRADE TABS SELECTOR (5 Grades for Tiểu học OR 4 Grades for THCS) */}
+          <div className={`grid gap-2.5 ${isTieuHoc ? 'grid-cols-2 sm:grid-cols-5' : 'grid-cols-2 sm:grid-cols-4'}`}>
             {gradeNumbersToDisplay.map((gradeNum) => {
               const info = GRADE_INFO[gradeNum];
               const isActive = currentGradeFilter === gradeNum;

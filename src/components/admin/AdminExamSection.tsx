@@ -20,7 +20,7 @@ import { sound } from '../../utils/sound';
 
 interface AdminExamSectionProps {
   customExams: CustomExam[];
-  currentGradeFilter: 3 | 4 | 5 | 6 | 7 | 8 | 9;
+  currentGradeFilter: 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9;
   onLaunchExam: (exam: CustomExam, mode: 'exam' | 'practice') => void;
   onPrintExam: (exam: CustomExam) => void;
   onOpenAdminStudio: (options?: {
@@ -44,7 +44,7 @@ export const AdminExamSection: React.FC<AdminExamSectionProps> = ({
   onDuplicateExam,
   isAdmin = false,
 }) => {
-  const [selectedGrade, setSelectedGrade] = useState<'all' | 3 | 4 | 5 | 6 | 7 | 8 | 9>('all');
+  const [selectedGrade, setSelectedGrade] = useState<'all' | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9>('all');
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
 
@@ -52,7 +52,7 @@ export const AdminExamSection: React.FC<AdminExamSectionProps> = ({
   const [quickEditingExam, setQuickEditingExam] = useState<CustomExam | null>(null);
   const [editTitle, setEditTitle] = useState<string>('');
   const [editDesc, setEditDesc] = useState<string>('');
-  const [editGrade, setEditGrade] = useState<3 | 4 | 5 | 6 | 7 | 8 | 9>(8);
+  const [editGrade, setEditGrade] = useState<1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9>(8);
   const [editCategory, setEditCategory] = useState<'exam' | 'practice'>('exam');
   const [editDuration, setEditDuration] = useState<number>(45);
 
@@ -168,14 +168,14 @@ export const AdminExamSection: React.FC<AdminExamSectionProps> = ({
               onChange={(e) => {
                 sound.playClick();
                 const val = e.target.value;
-                setSelectedGrade(val === 'all' ? 'all' : (Number(val) as 3 | 4 | 5 | 6 | 7 | 8 | 9));
+                setSelectedGrade(val === 'all' ? 'all' : (Number(val) as 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9));
               }}
               className="py-1 pr-2 text-xs font-extrabold text-slate-900 bg-transparent focus:outline-hidden cursor-pointer"
             >
               <option value="all">
                 Tất cả các khối ({activeExams.length} đề)
               </option>
-              {([3, 4, 5, 6, 7, 8, 9] as const).map((g) => {
+              {([1, 2, 3, 4, 5, 6, 7, 8, 9] as const).map((g) => {
                 const count = activeExams.filter((e) => Number(e.gradeNumber) === g).length;
                 const levelLabel = g <= 5 ? 'Tiểu học' : 'THCS';
                 return (
@@ -479,10 +479,10 @@ export const AdminExamSection: React.FC<AdminExamSectionProps> = ({
                   <label className="font-bold text-slate-700 block">Khối lớp:</label>
                   <select
                     value={editGrade}
-                    onChange={(e) => setEditGrade(Number(e.target.value) as 3 | 4 | 5 | 6 | 7 | 8 | 9)}
+                    onChange={(e) => setEditGrade(Number(e.target.value) as 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9)}
                     className="w-full px-3 py-2 rounded-xl border border-slate-300 bg-white font-bold text-slate-800"
                   >
-                    {[3, 4, 5, 6, 7, 8, 9].map((g) => (
+                    {[1, 2, 3, 4, 5, 6, 7, 8, 9].map((g) => (
                       <option key={g} value={g}>
                         Khối {g}
                       </option>

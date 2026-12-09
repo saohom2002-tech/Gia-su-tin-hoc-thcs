@@ -59,12 +59,13 @@ export interface EssayQuestion {
 }
 
 export type EducationLevel = 'tieu_hoc' | 'thcs';
+export type GradeNumber = 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9;
 
 export interface LessonTopic {
   id: string;
   subject: string;
   grade: string;
-  gradeNumber?: 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9;
+  gradeNumber?: GradeNumber;
   title: string;
   description: string;
   iconName: string;
@@ -188,7 +189,7 @@ export interface CustomExam {
   description: string;
   subject: string;
   grade: string;
-  gradeNumber: 3 | 4 | 5 | 6 | 7 | 8 | 9;
+  gradeNumber: GradeNumber;
   category: 'exam' | 'practice'; // 'exam' (Đề thi tính giờ) | 'practice' (Đề ôn tập)
   durationMinutes: number; // Thời gian làm bài (phút)
   questions: Question[];

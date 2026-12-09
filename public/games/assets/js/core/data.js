@@ -482,7 +482,7 @@
             .replace(/\s*\(\d+\s*câu\)/gi, "")
             .trim();
           const cleanTitle = rawTitle.startsWith("Đề:") ? rawTitle : ("Đề: " + rawTitle.replace(/^Đề\s*[-:]?\s*/i, ""));
-          const gradeStr = s.grade || (s.name.match(/Khối\s*([3-9])/i) || ["", "7"])[1];
+          const gradeStr = s.grade || (s.name.match(/Khối\s*([1-9])/i) || ["", "7"])[1];
           s.name = `${cleanTitle} (Khối ${gradeStr} · ${resolved.length} câu)`;
         }
       });
@@ -537,7 +537,7 @@
     // Tìm Khối lớp
     let grade = String(set.grade || "");
     if (!grade || grade === "undefined") {
-      const gMatch = fullText.match(/(?:khối|lớp|tin\s*(?:học\s*)?)\s*([3-9])/i);
+      const gMatch = fullText.match(/(?:khối|lớp|tin\s*(?:học\s*)?)\s*([1-9])/i);
       if (gMatch) grade = gMatch[1];
     }
 

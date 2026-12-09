@@ -117,7 +117,7 @@ export default function App() {
   const [educationLevel, setEducationLevel] = useState<EducationLevel>('thcs');
 
   // Grade filter state (3 | 4 | 5 | 6 | 7 | 8 | 9)
-  const [currentGradeFilter, setCurrentGradeFilter] = useState<3 | 4 | 5 | 6 | 7 | 8 | 9>(8);
+  const [currentGradeFilter, setCurrentGradeFilter] = useState<1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9>(8);
 
   // Multi-selection lessons state
   const [selectedLessons, setSelectedLessons] = useState<LessonTopic[]>(() => {
@@ -274,10 +274,10 @@ export default function App() {
           setStudentProfile(parsed);
           // Sync grade filter & education level
           const gNum = parseInt(String(parsed.grade).replace(/\D/g, ''), 10);
-          if ([3, 4, 5, 6, 7, 8, 9].includes(gNum)) {
-            const validGrade = gNum as 3 | 4 | 5 | 6 | 7 | 8 | 9;
+          if ([1, 2, 3, 4, 5, 6, 7, 8, 9].includes(gNum)) {
+            const validGrade = gNum as 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9;
             setCurrentGradeFilter(validGrade);
-            setEducationLevel([3, 4, 5].includes(validGrade) ? 'tieu_hoc' : 'thcs');
+            setEducationLevel([1, 2, 3, 4, 5].includes(validGrade) ? 'tieu_hoc' : 'thcs');
             const inGrade = CURRICULUM_LESSONS.filter((l) => l.gradeNumber === validGrade);
             if (inGrade.length > 0) {
               setSelectedLessons([inGrade[0]]);
@@ -563,7 +563,7 @@ export default function App() {
         description: `Ngân hàng câu hỏi chuẩn SGK của bài "${lesson.title}" (${lesson.subject} - Khối ${lesson.gradeNumber}). Mọi câu hỏi thêm/sửa tại đây sẽ tự động cập nhật trực tiếp vào bài học ngoài trang chủ.`,
         subject: lesson.subject,
         grade: `Khối ${lesson.gradeNumber}`,
-        gradeNumber: (lesson.gradeNumber || 8) as 3 | 4 | 5 | 6 | 7 | 8 | 9,
+        gradeNumber: (lesson.gradeNumber || 8) as 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9,
         category: 'practice',
         durationMinutes: 30,
         questions: currentBuiltIn.map((q, idx) => ({
@@ -638,9 +638,9 @@ export default function App() {
       setIsAdminAuthModalOpen(true);
       return;
     }
-    const gNum = ([3, 4, 5, 6, 7, 8, 9].includes(session.gradeNumber || 8)
+    const gNum = ([1, 2, 3, 4, 5, 6, 7, 8, 9].includes(session.gradeNumber || 8)
       ? session.gradeNumber
-      : 8) as 3 | 4 | 5 | 6 | 7 | 8 | 9;
+      : 8) as 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9;
 
     const newExam: CustomExam = {
       id: `exam-created-${Date.now()}`,
@@ -710,7 +710,7 @@ export default function App() {
     };
 
     setCurrentGradeFilter(exam.gradeNumber);
-    setEducationLevel([3, 4, 5].includes(exam.gradeNumber) ? 'tieu_hoc' : 'thcs');
+    setEducationLevel([1, 2, 3, 4, 5].includes(exam.gradeNumber) ? 'tieu_hoc' : 'thcs');
     setCurrentSession(newSession);
     setStep('quiz');
     setIsAdminStudioModalOpen(false);
@@ -753,7 +753,7 @@ export default function App() {
   };
 
   // Select all lessons in current grade
-  const handleSelectAllInGrade = (gradeNum: 3 | 4 | 5 | 6 | 7 | 8 | 9) => {
+  const handleSelectAllInGrade = (gradeNum: 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9) => {
     const inGrade = CURRICULUM_LESSONS.filter((l) => l.gradeNumber === gradeNum);
     setSelectedLessons((prev) => {
       const map = new Map<string, LessonTopic>();
@@ -769,9 +769,9 @@ export default function App() {
   };
 
   // Switch Grade Filter tab
-  const handleGradeFilterChange = (newGrade: 3 | 4 | 5 | 6 | 7 | 8 | 9) => {
+  const handleGradeFilterChange = (newGrade: 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9) => {
     setCurrentGradeFilter(newGrade);
-    if ([3, 4, 5].includes(newGrade)) {
+    if ([1, 2, 3, 4, 5].includes(newGrade)) {
       setEducationLevel('tieu_hoc');
     } else {
       setEducationLevel('thcs');
@@ -799,10 +799,10 @@ export default function App() {
 
     // Auto-sync grade tab if valid
     const gNum = parseInt(String(newProfile.grade).replace(/\D/g, ''), 10);
-    if ([3, 4, 5, 6, 7, 8, 9].includes(gNum)) {
-      const validGrade = gNum as 3 | 4 | 5 | 6 | 7 | 8 | 9;
+    if ([1, 2, 3, 4, 5, 6, 7, 8, 9].includes(gNum)) {
+      const validGrade = gNum as 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9;
       setCurrentGradeFilter(validGrade);
-      setEducationLevel([3, 4, 5].includes(validGrade) ? 'tieu_hoc' : 'thcs');
+      setEducationLevel([1, 2, 3, 4, 5].includes(validGrade) ? 'tieu_hoc' : 'thcs');
       const inGrade = CURRICULUM_LESSONS.filter((l) => l.gradeNumber === validGrade);
       if (inGrade.length > 0) {
         setSelectedLessons([inGrade[0]]);
@@ -1474,8 +1474,8 @@ export default function App() {
         lessonTitle.toLowerCase().includes(l.title.toLowerCase())
     );
     if (found) {
-      if (found.gradeNumber && ([3, 4, 5, 6, 7, 8, 9].includes(found.gradeNumber))) {
-        setCurrentGradeFilter(found.gradeNumber as 3 | 4 | 5 | 6 | 7 | 8 | 9);
+      if (found.gradeNumber && ([1, 2, 3, 4, 5, 6, 7, 8, 9].includes(found.gradeNumber))) {
+        setCurrentGradeFilter(found.gradeNumber as 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9);
       }
       setSelectedLessons([found]);
       setIsCustomMode(false);
@@ -1978,7 +1978,7 @@ export default function App() {
             <span className="font-bold text-indigo-700">Tác giả: GV: Ms. Trúc Tin Học</span>
           </div>
           <div className="text-slate-500 font-medium">
-            Hệ thống ôn luyện & thi trắc nghiệm Tin học các Khối Tiểu học (3, 4, 5) và THCS (6, 7, 8, 9) theo 3 cấp độ (Dễ, Trung bình, Khó, Tổng hợp)
+            Hệ thống ôn luyện & thi trắc nghiệm Tin học các Khối Tiểu học (1, 2, 3, 4, 5) và THCS (6, 7, 8, 9) theo 3 cấp độ (Dễ, Trung bình, Khó, Tổng hợp)
           </div>
         </div>
       </footer>

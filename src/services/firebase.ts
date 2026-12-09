@@ -1316,7 +1316,9 @@ export async function restoreDeletedDefaultAndBackupExams(
         });
 
         const parsedGrade = parseInt(String(rawSet.grade || '7'), 10);
-        const gNum = ([3, 4, 5, 6, 7, 8, 9].includes(parsedGrade) ? parsedGrade : 7) as
+        const gNum = ([1, 2, 3, 4, 5, 6, 7, 8, 9].includes(parsedGrade) ? parsedGrade : 7) as
+          | 1
+          | 2
           | 3
           | 4
           | 5
