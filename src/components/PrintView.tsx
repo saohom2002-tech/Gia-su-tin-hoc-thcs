@@ -1,6 +1,6 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { QuizSession, StudentProfile, Question } from '../types/quiz';
-import { Printer, ArrowLeft, FileText } from 'lucide-react';
+import { Printer, ArrowLeft, FileText, Image as ImageIcon, RotateCcw } from 'lucide-react';
 import schoolLogo from '../assets/logo-thcs-tan-binh.jpg';
 
 const DEFAULT_SCHOOL_YEAR_TITLE = 'NĂM HỌC 2026 - 2027';
@@ -23,16 +23,41 @@ export const PrintView: React.FC<PrintViewProps> = ({ session, onBack, studentPr
   const [includeAnswers, setIncludeAnswers] = useState<boolean>(true);
   const [includeExplanations, setIncludeExplanations] = useState<boolean>(false);
   const [useStudentInfo, setUseStudentInfo] = useState<boolean>(true);
+  const [showSchoolLogo, setShowSchoolLogo] = useState<boolean>(true);
+  const [customLogoUrl, setCustomLogoUrl] = useState<string>('');
   const [schoolYearTitle, setSchoolYearTitle] = useState<string>(DEFAULT_SCHOOL_YEAR_TITLE);
   const [authorName, setAuthorName] = useState<string>('');
+  const logoInputRef = useRef<HTMLInputElement>(null);
 
-  const resolvedSchoolName = (() => {
+  const defaultSchoolName = (() => {
     const rawSchool = (studentProfile?.schoolName || '').trim();
     if (!rawSchool || /^trường\s*thcs$/i.test(rawSchool)) {
       return 'TRƯỜNG THCS TÂN BÌNH';
     }
     return /^trường/i.test(rawSchool) ? rawSchool.toUpperCase() : `TRƯỜNG THCS ${rawSchool.toUpperCase()}`;
   })();
+
+  const [schoolNameInput, setSchoolNameInput] = useState<string>(defaultSchoolName);
+  const resolvedSchoolName = schoolNameInput.trim() || defaultSchoolName;
+  const activeLogoSrc = customLogoUrl || schoolLogo;
+
+  const handleUploadCustomLogo = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    if (file.size > 2 * 1024 * 1024) {
+      alert('Vui lòng chọn ảnh logo có dung lượng dưới 2MB!');
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result === 'string') {
+        setCustomLogoUrl(reader.result);
+        setShowSchoolLogo(true);
+      }
+    };
+    reader.readAsDataURL(file);
+    e.target.value = '';
+  };
 
   const resolvedSubjectGrade = `Tin học ${session.grade || (studentProfile?.grade ? studentProfile.grade : 'THCS')}`;
   const resolvedDurationMinutes = Math.round(session.totalQuestions * 1.5);
@@ -463,6 +488,47 @@ export const PrintView: React.FC<PrintViewProps> = ({ session, onBack, studentPr
             </label>
           )}
 
+          <label className="flex items-center gap-1.5 cursor-pointer text-slate-700">
+            <input
+              type="checkbox"
+              checked={showSchoolLogo}
+              onChange={(e) => setShowSchoolLogo(e.target.checked)}
+              className="accent-indigo-600 rounded"
+            />
+            <span>Hiện logo trường</span>
+          </label>
+
+          {showSchoolLogo && (
+            <div className="inline-flex items-center gap-1">
+              <input
+                ref={logoInputRef}
+                type="file"
+                accept="image/*"
+                onChange={handleUploadCustomLogo}
+                className="hidden"
+              />
+              <button
+                type="button"
+                onClick={() => logoInputRef.current?.click()}
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-700 font-bold text-[11px] transition-colors cursor-pointer"
+                title="Tải ảnh logo của trường khác từ máy tính để gắn lên đề thi"
+              >
+                <ImageIcon className="w-3.5 h-3.5 text-indigo-600" />
+                <span>{customLogoUrl ? 'Đổi logo khác' : 'Chọn logo trường khác'}</span>
+              </button>
+              {customLogoUrl && (
+                <button
+                  type="button"
+                  onClick={() => setCustomLogoUrl('')}
+                  className="p-1 rounded-lg border border-slate-200 bg-white hover:bg-slate-100 text-slate-500 hover:text-slate-800 cursor-pointer"
+                  title="Quay về logo mặc định"
+                >
+                  <RotateCcw className="w-3.5 h-3.5" />
+                </button>
+              )}
+            </div>
+          )}
+
           <button
             type="button"
             onClick={handleExportWord}
@@ -483,8 +549,21 @@ export const PrintView: React.FC<PrintViewProps> = ({ session, onBack, studentPr
           </button>
         </div>
 
-        {/* Ô tùy chỉnh nhanh năm học và tên giáo viên biên soạn trên bản in và file Word */}
-        <div className="w-full pt-2 border-t border-slate-100 grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+        {/* Ô tùy chỉnh nhanh tên trường, năm học và tên giáo viên biên soạn trên bản in và file Word */}
+        <div className="w-full pt-2 border-t border-slate-100 grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-xs">
+          <div className="flex items-center gap-2">
+            <label htmlFor="print-school-name-input" className="font-bold text-slate-700 shrink-0">
+              Trường:
+            </label>
+            <input
+              id="print-school-name-input"
+              type="text"
+              value={schoolNameInput}
+              onChange={(e) => setSchoolNameInput(e.target.value)}
+              placeholder="Nhập tên trường..."
+              className="flex-1 min-w-0 px-3 py-1.5 rounded-xl border border-slate-200 bg-slate-50 focus:bg-white focus:outline-hidden focus:ring-2 focus:ring-indigo-500 text-slate-800 font-semibold"
+            />
+          </div>
           <div className="flex items-center gap-2">
             <label htmlFor="print-exam-header-input" className="font-bold text-slate-700 shrink-0">
               Năm học:
@@ -520,11 +599,13 @@ export const PrintView: React.FC<PrintViewProps> = ({ session, onBack, studentPr
         <div className="border-b-2 border-slate-800 pb-4 mb-6">
           <div className="grid grid-cols-2 gap-4 text-xs font-serif leading-relaxed mb-4">
             <div className="flex items-start gap-3">
-              <img
-                src={schoolLogo}
-                alt="Logo THCS Tân Bình"
-                className="w-12 h-12 rounded-full object-contain shrink-0 border border-slate-300 p-0.5 print:border-none"
-              />
+              {showSchoolLogo && (
+                <img
+                  src={activeLogoSrc}
+                  alt="Logo trường"
+                  className="w-12 h-12 rounded-full object-contain shrink-0 border border-slate-300 p-0.5 print:border-none"
+                />
+              )}
               <div>
                 <p className="font-bold uppercase tracking-wider">
                   {resolvedSchoolName}
