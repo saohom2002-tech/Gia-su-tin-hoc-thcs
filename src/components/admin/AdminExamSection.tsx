@@ -14,7 +14,8 @@ import {
   Settings2,
   Check,
   X,
-  FolderKanban
+  FolderKanban,
+  RefreshCw
 } from 'lucide-react';
 import { sound } from '../../utils/sound';
 
@@ -30,6 +31,9 @@ interface AdminExamSectionProps {
   onUpdateExam: (updatedExam: CustomExam) => void;
   onDeleteExam: (examId: string) => void;
   onDuplicateExam: (exam: CustomExam) => void;
+  onRefreshExams?: () => Promise<void>;
+  isRefreshingExams?: boolean;
+  isCloudSynced?: boolean;
   isAdmin: boolean;
 }
 
@@ -42,6 +46,9 @@ export const AdminExamSection: React.FC<AdminExamSectionProps> = ({
   onUpdateExam,
   onDeleteExam,
   onDuplicateExam,
+  onRefreshExams,
+  isRefreshingExams = false,
+  isCloudSynced = false,
   isAdmin = false,
 }) => {
   const [selectedGrade, setSelectedGrade] = useState<'all' | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9>('all');
@@ -125,8 +132,28 @@ export const AdminExamSection: React.FC<AdminExamSectionProps> = ({
                 {isAdmin ? 'Quản Trị Đề Đã Tạo' : 'Kho Đề Thi & Ôn Tập'}
               </span>
               <span className="text-xs text-indigo-700 font-bold">
-                Tổng số: {activeExams.length} bộ đề • Đồng bộ Firebase Realtime
+                Tổng số: {activeExams.length} bộ đề •{' '}
+                {isRefreshingExams
+                  ? 'Đang tải từ máy chủ...'
+                  : isCloudSynced
+                  ? '☁️ Đã đồng bộ Firebase Realtime'
+                  : 'Đồng bộ Firebase Realtime'}
               </span>
+              {onRefreshExams && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    sound.playClick();
+                    onRefreshExams();
+                  }}
+                  disabled={isRefreshingExams}
+                  className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 text-[11px] font-bold transition-colors cursor-pointer disabled:opacity-50"
+                  title="Tải lại ngay danh sách đề thi mới nhất từ máy chủ đám mây Firebase"
+                >
+                  <RefreshCw className={`w-3 h-3 ${isRefreshingExams ? 'animate-spin' : ''}`} />
+                  <span>{isRefreshingExams ? 'Đang tải...' : 'Tải lại đề mới'}</span>
+                </button>
+              )}
             </div>
             <h2 className="text-lg sm:text-2xl font-black text-slate-900 tracking-tight mt-0.5">
               {isAdmin ? '⭐ Quản Trị Đề Đã Tạo (Thêm • Sửa • Xóa)' : '⭐ Danh Sách Đề Thi & Ôn Tập Chuẩn SGK'}

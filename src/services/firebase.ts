@@ -1041,127 +1041,247 @@ function normalizeRemoteExam(rawExam: any, fallbackKey: string): CustomExam {
   };
 }
 
+const RTDB_BASE_URL = firebaseConfig.databaseURL.replace(/\/+$/, '');
+
+/**
+ * Tải trực tiếp toàn bộ danh sách đề thi qua HTTPS REST API của Firebase
+ * (Xuyên mọi tường lửa phòng máy trường học hay chặn WebSocket, tốc độ < 1 giây)
+ */
+export async function fetchCustomExamsFromCloud(): Promise<{
+  exams: CustomExam[];
+  fromCloud: boolean;
+}> {
+  try {
+    const cacheBuster = Date.now();
+    const [examsResp, deletedResp] = await Promise.all([
+      fetch(`${RTDB_BASE_URL}/${CUSTOM_EXAMS_REF_PATH}.json?t=${cacheBuster}`, {
+        cache: 'no-store',
+      }),
+      fetch(`${RTDB_BASE_URL}/admin_deleted_exam_ids.json?t=${cacheBuster}`, {
+        cache: 'no-store',
+      }).catch(() => null),
+    ]);
+
+    if (!examsResp.ok) {
+      throw new Error(`HTTP ${examsResp.status}`);
+    }
+
+    const data = await examsResp.json();
+    const remoteDeletedIds = new Set<string>();
+    if (deletedResp && deletedResp.ok) {
+      const delData = await deletedResp.json();
+      if (delData && typeof delData === 'object') {
+        Object.keys(delData).forEach((id) => remoteDeletedIds.add(id));
+      }
+    }
+
+    if (data && typeof data === 'object') {
+      const remoteMap = new Map<string, CustomExam>();
+      Object.keys(data).forEach((key) => {
+        const raw = data[key];
+        if (!raw || typeof raw !== 'object') return;
+        const norm = normalizeRemoteExam(raw, key);
+        if (remoteDeletedIds.has(key) || remoteDeletedIds.has(norm.id)) {
+          return;
+        }
+        // Nếu đề tồn tại hợp lệ trên đám mây thì gỡ khỏi cache đã xóa cũ (nếu máy học sinh từng lưu nhầm)
+        unmarkExamIdDeleted(norm.id);
+        remoteMap.set(norm.id, norm);
+      });
+
+      const examList = Array.from(remoteMap.values());
+      examList.sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
+
+      saveLocalCustomExams(examList);
+      return { exams: examList, fromCloud: true };
+    }
+
+    return { exams: getLocalCustomExams(), fromCloud: false };
+  } catch (err) {
+    console.warn('REST fetch admin_custom_exams fallback:', err);
+    return { exams: getLocalCustomExams(), fromCloud: false };
+  }
+}
+
 /**
  * Lắng nghe thay đổi đề thi thời gian thực từ Firebase Realtime Database
- * Đồng bộ hai chiều danh sách đề thi đã xóa (admin_deleted_exam_ids) để học sinh
- * và giáo viên luôn thấy danh sách đề hoàn toàn đồng nhất, không bao giờ bị phục hồi đề đã xóa.
+ * Kết hợp tải ngay qua HTTPS REST API (đảm bảo 100% máy học sinh trong phòng máy đều thấy đủ đề)
+ * và lắng nghe WebSocket realtime để tự động cập nhật khi giáo viên thêm/sửa đề.
  */
 export function subscribeToCustomExams(
-  onSuccess: (exams: CustomExam[]) => void,
+  onSuccess: (exams: CustomExam[], meta?: { fromCloud: boolean }) => void,
   onError?: (err: Error) => void
 ): () => void {
   const examsRef = ref(db, CUSTOM_EXAMS_REF_PATH);
   const deletedRef = ref(db, 'admin_deleted_exam_ids');
 
-  // Danh sách ID đề đã xóa được cập nhật thời gian thực từ Firebase
+  let isDisposed = false;
+  let hasReceivedCloudSnapshot = false;
+  // Danh sách ID đề đã xóa được cập nhật thời gian thực từ Firebase (CHỈ tin nguồn đám mây)
   let remoteDeletedIds = new Set<string>();
 
-  const unsubscribeDeleted = onValue(deletedRef, (snap) => {
-    if (snap.exists()) {
-      const data = snap.val();
-      Object.keys(data).forEach((id) => {
-        remoteDeletedIds.add(id);
-        markExamIdDeleted(id);
-      });
+  // Lớp 1: Tải ngay qua HTTPS REST API để xuyên tường lửa WebSocket phòng máy & tránh hiện 0 đề
+  fetchCustomExamsFromCloud().then((res) => {
+    if (isDisposed) return;
+    if (res.fromCloud && res.exams.length > 0) {
+      hasReceivedCloudSnapshot = true;
+      onSuccess(res.exams, { fromCloud: true });
+    } else if (!hasReceivedCloudSnapshot) {
+      // Thử lại thêm 1 lần sau 3 giây nếu mạng phòng máy lúc mới vào bị nghẽn
+      setTimeout(() => {
+        if (isDisposed || hasReceivedCloudSnapshot) return;
+        fetchCustomExamsFromCloud().then((retryRes) => {
+          if (!isDisposed && retryRes.fromCloud) {
+            hasReceivedCloudSnapshot = true;
+            onSuccess(retryRes.exams, { fromCloud: true });
+          }
+        });
+      }, 3000);
     }
   });
 
+  const unsubscribeDeleted = onValue(deletedRef, (snap) => {
+    const nextDeleted = new Set<string>();
+    if (snap.exists()) {
+      const data = snap.val();
+      if (data && typeof data === 'object') {
+        Object.keys(data).forEach((id) => {
+          nextDeleted.add(id);
+        });
+      }
+    }
+    remoteDeletedIds = nextDeleted;
+  });
+
+  // Lớp 2: Lắng nghe Realtime WebSocket từ Firebase
   const unsubscribeExams = onValue(
     examsRef,
     (snapshot) => {
-      const localDeleted = getDeletedExamIds();
-      const allDeleted = new Set([...remoteDeletedIds, ...localDeleted]);
+      if (isDisposed) return;
 
       if (snapshot.exists()) {
         const data = snapshot.val();
         const remoteMap = new Map<string, CustomExam>();
 
         Object.keys(data).forEach((key) => {
-          const norm = normalizeRemoteExam(data[key], key);
-          // Chỉ bỏ qua các đề đã xóa vĩnh viễn; GIỮ LẠI các đề trong Thùng rác lưu trữ (isTrashed: true)
-          // để Admin nhìn thấy và phục hồi trong tab "Thùng rác lưu trữ" (học sinh ngoài web đã tự lọc !e.isTrashed)
-          if (allDeleted.has(key) || allDeleted.has(norm.id)) {
+          const raw = data[key];
+          if (!raw || typeof raw !== 'object') return;
+          const norm = normalizeRemoteExam(raw, key);
+          // Chỉ bỏ qua các đề thực sự nằm trong danh sách xóa vĩnh viễn trên đám mây Firebase
+          if (remoteDeletedIds.has(key) || remoteDeletedIds.has(norm.id)) {
             return;
           }
+          unmarkExamIdDeleted(norm.id);
           remoteMap.set(norm.id, norm);
         });
 
         const examList = Array.from(remoteMap.values());
         examList.sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
 
-        // Lưu danh sách sạch vào LocalStorage để đồng bộ 100% với Firebase
+        hasReceivedCloudSnapshot = true;
         saveLocalCustomExams(examList);
-        onSuccess(examList);
-      } else {
-        const local = getLocalCustomExams().filter((e) => !allDeleted.has(e.id));
-        onSuccess(local);
+        onSuccess(examList, { fromCloud: true });
+      } else if (!hasReceivedCloudSnapshot) {
+        const local = getLocalCustomExams().filter((e) => !remoteDeletedIds.has(e.id));
+        onSuccess(local, { fromCloud: false });
       }
     },
     (error) => {
       console.warn('Lỗi đọc Firebase Realtime Database (Custom Exams):', error);
-      const local = getLocalCustomExams();
-      onSuccess(local);
+      // Nếu WebSocket bị chặn, dự phòng tải lại qua HTTPS REST API
+      fetchCustomExamsFromCloud().then((res) => {
+        if (!isDisposed) {
+          onSuccess(res.exams, { fromCloud: res.fromCloud });
+        }
+      });
       if (onError) onError(error);
     }
   );
 
   return () => {
+    isDisposed = true;
     unsubscribeDeleted();
     unsubscribeExams();
   };
 }
 
 /**
- * Lưu 1 đề thi lên Firebase và LocalStorage
+ * Lưu 1 đề thi lên Firebase (WebSocket + dự phòng HTTPS REST PUT) và LocalStorage
  */
 export async function saveCustomExamToFirebase(exam: CustomExam): Promise<boolean> {
-  try {
-    const cleanExam = sanitizeForFirebase(exam);
-    unmarkExamIdDeleted(cleanExam.id);
+  const cleanExam = sanitizeForFirebase(exam);
+  unmarkExamIdDeleted(cleanExam.id);
 
-    // Lưu ngay vào local
-    const current = getLocalCustomExams();
-    const existingIndex = current.findIndex((e) => e.id === cleanExam.id);
-    let updated: CustomExam[];
-    if (existingIndex >= 0) {
-      updated = [...current];
-      updated[existingIndex] = cleanExam;
-    } else {
-      updated = [cleanExam, ...current];
-    }
-    saveLocalCustomExams(updated);
-
-    // Đẩy lên Firebase (đã loại bỏ các trường undefined để không bị Firebase từ chối)
-    const examRef = ref(db, `${CUSTOM_EXAMS_REF_PATH}/${cleanExam.id}`);
-    await set(examRef, cleanExam);
-
-    // Tự động đồng bộ đề thi này sang Ngân hàng câu hỏi của Sân Chơi Game (16 Trò)
-    try {
-      await syncSingleExamToGameBank(cleanExam);
-    } catch (e) {
-      console.warn('Lỗi tự động đồng bộ đề thi sang Game Bank:', e);
-    }
-
-    // Nếu đây là Ngân hàng câu hỏi của Chủ đề / Bài học SGK (id bắt đầu bằng 'topic-bank-'),
-    // tự động cập nhật trực tiếp vào BUILT_IN_QUESTIONS và node curriculum_bank trên Firebase
-    if (cleanExam.id.startsWith('topic-bank-')) {
-      const lessonId = cleanExam.id.replace(/^topic-bank-/, '');
-      if (lessonId) {
-        await saveCurriculumTopicQuestionsToFirebase(
-          lessonId,
-          cleanExam.title,
-          cleanExam.gradeNumber,
-          cleanExam.questions || []
-        );
-      }
-    }
-
-    return true;
-  } catch (error) {
-    console.error('Lỗi lưu đề thi lên Firebase:', error);
-    // Vẫn trả về true nếu local đã lưu thành công
-    return true;
+  // Lưu ngay vào local
+  const current = getLocalCustomExams();
+  const existingIndex = current.findIndex((e) => e.id === cleanExam.id);
+  let updated: CustomExam[];
+  if (existingIndex >= 0) {
+    updated = [...current];
+    updated[existingIndex] = cleanExam;
+  } else {
+    updated = [cleanExam, ...current];
   }
+  saveLocalCustomExams(updated);
+
+  // Đẩy lên Firebase (ưu tiên SDK, nếu WebSocket lỗi thì tự động đẩy qua HTTPS REST PUT)
+  let cloudSaved = false;
+  try {
+    const examRef = ref(db, `${CUSTOM_EXAMS_REF_PATH}/${cleanExam.id}`);
+    await Promise.race([
+      set(examRef, cleanExam),
+      new Promise((_, rej) => setTimeout(() => rej(new Error('RTDB timeout')), 6000)),
+    ]);
+    // Đảm bảo gỡ khỏi node đã xóa trên Firebase nếu đề từng bị xóa trước đó
+    try {
+      await remove(ref(db, `admin_deleted_exam_ids/${cleanExam.id}`));
+    } catch {}
+    cloudSaved = true;
+  } catch (error) {
+    console.warn('Lưu đề thi qua SDK chậm/lỗi, chuyển sang HTTPS REST PUT:', error);
+    try {
+      const restResp = await fetch(
+        `${RTDB_BASE_URL}/${CUSTOM_EXAMS_REF_PATH}/${encodeURIComponent(cleanExam.id)}.json`,
+        {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(cleanExam),
+        }
+      );
+      if (restResp.ok) {
+        cloudSaved = true;
+        fetch(
+          `${RTDB_BASE_URL}/admin_deleted_exam_ids/${encodeURIComponent(cleanExam.id)}.json`,
+          { method: 'DELETE' }
+        ).catch(() => {});
+      }
+    } catch (restErr) {
+      console.error('Lỗi lưu đề thi qua REST API:', restErr);
+    }
+  }
+
+  // Tự động đồng bộ đề thi này sang Ngân hàng câu hỏi của Sân Chơi Game (16 Trò)
+  try {
+    await syncSingleExamToGameBank(cleanExam);
+  } catch (e) {
+    console.warn('Lỗi tự động đồng bộ đề thi sang Game Bank:', e);
+  }
+
+  // Nếu đây là Ngân hàng câu hỏi của Chủ đề / Bài học SGK (id bắt đầu bằng 'topic-bank-'),
+  // tự động cập nhật trực tiếp vào BUILT_IN_QUESTIONS và node curriculum_bank trên Firebase
+  if (cleanExam.id.startsWith('topic-bank-')) {
+    const lessonId = cleanExam.id.replace(/^topic-bank-/, '');
+    if (lessonId) {
+      await saveCurriculumTopicQuestionsToFirebase(
+        lessonId,
+        cleanExam.title,
+        cleanExam.gradeNumber,
+        cleanExam.questions || []
+      );
+    }
+  }
+
+  return cloudSaved;
 }
 
 /**

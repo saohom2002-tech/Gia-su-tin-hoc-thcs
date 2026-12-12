@@ -26,7 +26,6 @@ export const PrintView: React.FC<PrintViewProps> = ({ session, onBack, studentPr
   const [showSchoolLogo, setShowSchoolLogo] = useState<boolean>(true);
   const [customLogoUrl, setCustomLogoUrl] = useState<string>('');
   const [schoolYearTitle, setSchoolYearTitle] = useState<string>(DEFAULT_SCHOOL_YEAR_TITLE);
-  const [authorName, setAuthorName] = useState<string>('');
   const logoInputRef = useRef<HTMLInputElement>(null);
 
   const defaultSchoolName = (() => {
@@ -391,7 +390,7 @@ export const PrintView: React.FC<PrintViewProps> = ({ session, onBack, studentPr
         ${escapeHtml(session.lessonTitle)}
       </p>
       <p style="font-size:11.5pt; font-style:italic; color:#475569; margin:0;">
-        (Đề gồm ${session.totalQuestions} câu hỏi trắc nghiệm khách quan • Biên soạn: ${authorName.trim() ? escapeHtml(authorName.trim()) : '............................'})
+        (Đề gồm ${session.totalQuestions} câu hỏi trắc nghiệm khách quan)
       </p>
     </div>
 
@@ -549,8 +548,8 @@ export const PrintView: React.FC<PrintViewProps> = ({ session, onBack, studentPr
           </button>
         </div>
 
-        {/* Ô tùy chỉnh nhanh tên trường, năm học và tên giáo viên biên soạn trên bản in và file Word */}
-        <div className="w-full pt-2 border-t border-slate-100 grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-xs">
+        {/* Ô tùy chỉnh nhanh tên trường và năm học trên bản in và file Word */}
+        <div className="w-full pt-2 border-t border-slate-100 grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
           <div className="flex items-center gap-2">
             <label htmlFor="print-school-name-input" className="font-bold text-slate-700 shrink-0">
               Trường:
@@ -574,19 +573,6 @@ export const PrintView: React.FC<PrintViewProps> = ({ session, onBack, studentPr
               value={schoolYearTitle}
               onChange={(e) => setSchoolYearTitle(e.target.value)}
               placeholder={DEFAULT_SCHOOL_YEAR_TITLE}
-              className="flex-1 min-w-0 px-3 py-1.5 rounded-xl border border-slate-200 bg-slate-50 focus:bg-white focus:outline-hidden focus:ring-2 focus:ring-indigo-500 text-slate-800 font-semibold"
-            />
-          </div>
-          <div className="flex items-center gap-2">
-            <label htmlFor="print-exam-author-input" className="font-bold text-slate-700 shrink-0">
-              Biên soạn:
-            </label>
-            <input
-              id="print-exam-author-input"
-              type="text"
-              value={authorName}
-              onChange={(e) => setAuthorName(e.target.value)}
-              placeholder="Giáo viên tự nhập tên vào đây..."
               className="flex-1 min-w-0 px-3 py-1.5 rounded-xl border border-slate-200 bg-slate-50 focus:bg-white focus:outline-hidden focus:ring-2 focus:ring-indigo-500 text-slate-800 font-semibold"
             />
           </div>
@@ -645,8 +631,7 @@ export const PrintView: React.FC<PrintViewProps> = ({ session, onBack, studentPr
               {session.lessonTitle}
             </h1>
             <p className="text-xs italic text-slate-600">
-              (Đề gồm {session.totalQuestions} câu hỏi trắc nghiệm khách quan • Biên soạn:{' '}
-              {authorName.trim() ? authorName.trim() : '............................'})
+              (Đề gồm {session.totalQuestions} câu hỏi trắc nghiệm khách quan)
             </p>
           </div>
         </div>

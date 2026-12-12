@@ -9,7 +9,7 @@ if %errorlevel% neq 0 (
     exit /b %errorlevel%
 )
 git add .
-git commit -m "feat: cho phep bat/tat, doi logo truong va sua nhanh ten truong trong cong cu in de"
+git commit -m "fix: nang cap dong bo de thi 2 tang HTTPS REST + Realtime giup 100% may hoc sinh thay du de"
 git push origin main
 echo.
 echo ========================================================

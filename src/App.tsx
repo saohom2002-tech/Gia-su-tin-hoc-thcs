@@ -57,6 +57,7 @@ import {
   renameClassInFirebase,
   syncBatchScoresToFirebase,
   subscribeToCustomExams,
+  fetchCustomExamsFromCloud,
   syncInitialCustomExamsToFirebase,
   saveCustomExamToFirebase,
   deleteCustomExamFromFirebase,
@@ -207,6 +208,8 @@ export default function App() {
       setStep('setup');
     }
     setHomeView('exams');
+    // Tự động làm mới danh sách đề từ đám mây mỗi khi học sinh hoặc giáo viên bấm vào Kho Đề Thi
+    handleRefreshExamsFromCloud();
   };
 
   const handleScrollToLessonTopics = () => {
@@ -256,6 +259,21 @@ export default function App() {
   >(null);
   const [topicQuestionCounts, setTopicQuestionCounts] = useState<Record<string, number>>({});
   const [customExams, setCustomExams] = useState<CustomExam[]>(() => getLocalCustomExams());
+  const [isRefreshingExams, setIsRefreshingExams] = useState<boolean>(false);
+  const [isExamsCloudSynced, setIsExamsCloudSynced] = useState<boolean>(false);
+
+  async function handleRefreshExamsFromCloud() {
+    setIsRefreshingExams(true);
+    try {
+      const res = await fetchCustomExamsFromCloud();
+      if (Array.isArray(res.exams)) {
+        setCustomExams(res.exams);
+        setIsExamsCloudSynced(res.fromCloud);
+      }
+    } finally {
+      setIsRefreshingExams(false);
+    }
+  }
 
   // Load history, student profile, custom API key, sound preference & mistakes from localStorage
   useEffect(() => {
@@ -355,9 +373,12 @@ export default function App() {
     syncInitialCustomExamsToFirebase();
 
     // Lắng nghe đề thi và đề ôn tập thời gian thực từ Firebase Realtime Database
-    const unsubscribeExams = subscribeToCustomExams((remoteExams) => {
+    const unsubscribeExams = subscribeToCustomExams((remoteExams, meta) => {
       if (Array.isArray(remoteExams)) {
         setCustomExams(remoteExams);
+        if (meta?.fromCloud) {
+          setIsExamsCloudSynced(true);
+        }
         // Tự động kiểm tra và phục hồi đồng bộ câu hỏi sang Sân Chơi Game nếu là quản trị viên/giáo viên
         const session = getStoredAdminSession();
         if (session && isAuthorizedAdmin(session.email)) {
@@ -1740,6 +1761,9 @@ export default function App() {
                     onUpdateExam={handleUpdateCustomExam}
                     onDeleteExam={handleDeleteCustomExam}
                     onDuplicateExam={handleDuplicateCustomExam}
+                    onRefreshExams={handleRefreshExamsFromCloud}
+                    isRefreshingExams={isRefreshingExams}
+                    isCloudSynced={isExamsCloudSynced}
                     isAdmin={Boolean(adminSession && isAuthorizedAdmin(adminSession.email))}
                   />
                 </div>
